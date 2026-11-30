@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.1](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.0...r4c-cesium-viewer-v1.61.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **nginx:** stop forwarding the OIDC access token to upstreams ([#1251](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1251)) ([30f85b9](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/30f85b94e3e9263a8bc5fcbb1c3060b0e3f4b0a2))
+
 ## [1.61.0](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.60.2...r4c-cesium-viewer-v1.61.0) (2026-11-26)
 
 
