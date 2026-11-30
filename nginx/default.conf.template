@@ -140,6 +140,7 @@ server {
         access_log off;
         set $digitransit_key "${VITE_DIGITRANSIT_KEY}";
         proxy_set_header digitransit-subscription-key $digitransit_key;
+        proxy_set_header Authorization "";
         # api.digitransit.fi is fronted by Cloudflare, which rejects the TLS
         # handshake when no SNI is sent. nginx omits SNI by default, so this
         # must be enabled or the upstream call fails the handshake (-> 502).
@@ -211,6 +212,14 @@ server {
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Envoy's OIDC filter forwards the user's Google access token as
+    # `Authorization: Bearer ...` (forwardAccessToken). Never pass it to an
+    # upstream: GCS authenticates any bearer it receives and answered 403 to
+    # every /ndvi_public range request, and the map/data hosts are third
+    # parties. Only /oauth2/userinfo forwards it. A location that sets its
+    # own proxy_set_header inherits none of these, so it must repeat this line.
+    proxy_set_header Authorization "";
 
     # Serve build-time precompressed siblings (.gz, written by
     # scripts/precompress.mjs at gzip level 9) when present — zero per-request
@@ -427,6 +436,7 @@ server {
         rewrite ^/feature-flags/(.*)$ /$1?apiKey=${GOFF_API_KEY} break;
         proxy_pass http://$goff_host:1031;
         proxy_set_header Host $goff_host;
+        proxy_set_header Authorization "";
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -494,6 +504,7 @@ server {
         # proxy_pass without trailing slash preserves the rewritten path
         proxy_pass $pygeoapi_protocol://$pygeoapi_host;
         proxy_set_header Host $pygeoapi_host;
+        proxy_set_header Authorization "";
     }
 
     # HSY landcover WMS GetMap tiles. HSY's upstream is flaky under load —
@@ -608,6 +619,7 @@ server {
         # Explicit SSL and header settings for external API
         proxy_ssl_server_name on;
         proxy_set_header Host kartta.hsy.fi;
+        proxy_set_header Authorization "";
         proxy_set_header Accept application/json;
 
         # Cache API responses
@@ -623,6 +635,7 @@ server {
         # Use nginx environment variable substitution
         set $digitransit_key "${VITE_DIGITRANSIT_KEY}";
         proxy_set_header digitransit-subscription-key $digitransit_key;
+        proxy_set_header Authorization "";
 
         # api.digitransit.fi is fronted by Cloudflare, which rejects the TLS
         # handshake when no SNI is sent. nginx omits SNI by default (see the
@@ -652,6 +665,7 @@ server {
         rewrite ^/vtt-api.*$ /python_api/calc?$args break;
         proxy_pass $vtt_protocol://$vtt_host;
         proxy_set_header Host $vtt_host;
+        proxy_set_header Authorization "";
 
         # Same scenario+frame returns the same data, so a short cache is safe.
         proxy_cache global_cache;
