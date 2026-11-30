@@ -84,3 +84,48 @@ describe('unifiedLoader.loadLayer — per-layer lifecycle & abort (#816)', () =>
 		expect(loadingStore.layerLoading[layerId]).toBe(false)
 	})
 })
+
+describe('unifiedLoader.loadLayer — cacheIf (#1215)', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		unifiedLoader._loadingStore = null
+		unifiedLoader._loadingStoreFallback = false
+		resetBreaker()
+		resetLimiter()
+		global.fetch = vi.fn().mockResolvedValue({
+			ok: true,
+			status: 200,
+			headers: { get: () => null },
+			json: async () => ({ type: 'FeatureCollection', features: [] }),
+		})
+	})
+
+	afterEach(() => {
+		resetBreaker()
+		resetLimiter()
+		vi.restoreAllMocks()
+	})
+
+	const load = (layerId, options) =>
+		unifiedLoader.loadLayer({ layerId, url: `${URL}&${layerId}`, type: 'geojson', options })
+
+	it('does not cache a response that cacheIf rejects', async () => {
+		vi.spyOn(unifiedLoader, 'checkCache').mockResolvedValue(null)
+		const cacheData = vi.spyOn(unifiedLoader, 'cacheData').mockResolvedValue(undefined)
+
+		const data = await load('cacheif_reject', { cacheIf: (d) => d.features.length > 0 })
+
+		expect(data).toEqual({ type: 'FeatureCollection', features: [] })
+		expect(cacheData).not.toHaveBeenCalled()
+	})
+
+	it('caches a response that cacheIf accepts, and every response without cacheIf', async () => {
+		vi.spyOn(unifiedLoader, 'checkCache').mockResolvedValue(null)
+		const cacheData = vi.spyOn(unifiedLoader, 'cacheData').mockResolvedValue(undefined)
+
+		await load('cacheif_accept', { cacheIf: () => true })
+		await load('cacheif_absent', {})
+
+		expect(cacheData).toHaveBeenCalledTimes(2)
+	})
+})
