@@ -377,6 +377,25 @@ describe('ViewportBuildingLoader reconciles loadedTiles with the viewer', () => 
 		})
 	})
 
+	it('loads nothing while paused and catches up when resumed (#1247)', async () => {
+		loader.setPaused(true)
+		await loader.updateViewport()
+		await drain(loader)
+		expect(loadLayer).not.toHaveBeenCalled()
+
+		loader.setPaused(false)
+		await drain(loader)
+		expect(viewportDataSources()).toHaveLength(coveredTiles().length)
+	})
+
+	it('aborts in-flight tile loads when paused (#1247)', async () => {
+		loadLayer.mockImplementation(() => new Promise(() => {}))
+		await loader.updateViewport()
+		loader.setPaused(true)
+
+		expect(loader.unifiedLoader.cancelLoading).toHaveBeenCalled()
+	})
+
 	it('does not show a tile that finishes loading after the camera left it (#1072)', async () => {
 		const key = coveredTiles()[0]
 		let release

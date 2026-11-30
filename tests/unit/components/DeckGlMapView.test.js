@@ -165,6 +165,27 @@ describe('DeckGlMapView', () => {
 		expect(viewer.listeners.size).toBe(0)
 	})
 
+	it('hides the Cesium globe while mounted and restores it on unmount (#1247)', async () => {
+		viewer.scene.globe = { show: true }
+		const wrapper = mount(DeckGlMapView)
+		await flushPromises()
+		expect(viewer.scene.globe.show).toBe(false)
+		wrapper.unmount()
+		expect(viewer.scene.globe.show).toBe(true)
+	})
+
+	it('hides the globe of a viewer that arrives after deck (#1247)', async () => {
+		useGlobalStore().setCesiumViewer(null)
+		const wrapper = mount(DeckGlMapView)
+		await flushPromises()
+		viewer.scene.globe = { show: true }
+		useGlobalStore().setCesiumViewer(viewer)
+		await flushPromises()
+		expect(viewer.scene.globe.show).toBe(false)
+		wrapper.unmount()
+		expect(viewer.scene.globe.show).toBe(true)
+	})
+
 	it('creates no Deck when unmounted before deck.gl finished loading', async () => {
 		const wrapper = mount(DeckGlMapView)
 		wrapper.unmount()

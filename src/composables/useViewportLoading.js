@@ -199,6 +199,25 @@ export function useViewportLoading(viewer, getCamera, getFeaturepicker) {
 	}
 
 	/**
+	 * Create and initialize the building loader unless one exists.
+	 *
+	 * The flag watcher and initViewportStreaming both start the loader; whichever
+	 * runs second used to replace the first loader without shutting it down,
+	 * leaving two moveEnd listeners and two working sets (#1076). The loader is
+	 * recorded before the await so a concurrent call sees it.
+	 *
+	 * @returns {Promise<void>}
+	 */
+	const startViewportBuildingLoader = async () => {
+		if (viewportBuildingLoader) return
+		const loader = new ViewportBuildingLoader()
+		viewportBuildingLoader = loader
+		// The deck.gl renderer hides the Cesium viewer; load nothing for it (#1247)
+		loader.setPaused(featureFlagStore.isEnabled('deckglRenderer'))
+		await loader.initialize(viewer.value)
+	}
+
+	/**
 	 * Initializes viewport-based building loader if viewport streaming is enabled.
 	 * Uses tile-based spatial grid loading instead of postal code boundaries.
 	 *
@@ -217,9 +236,8 @@ export function useViewportLoading(viewer, getCamera, getFeaturepicker) {
 		}
 
 		if (featureFlagStore.isEnabled('viewportStreaming')) {
-			viewportBuildingLoader = new ViewportBuildingLoader()
 			// Await initialization - includes retry logic for globe readiness
-			await viewportBuildingLoader.initialize(viewer.value)
+			await startViewportBuildingLoader()
 			logger.debug('[useViewportLoading] ✅ ViewportBuildingLoader initialized (tile-based mode)')
 		}
 	}
@@ -239,14 +257,21 @@ export function useViewportLoading(viewer, getCamera, getFeaturepicker) {
 			if (newValue && !viewportBuildingLoader) {
 				// Enable viewport streaming
 				logger.debug('[useViewportLoading] Enabling viewport streaming (tile-based loading)')
-				viewportBuildingLoader = new ViewportBuildingLoader()
-				await viewportBuildingLoader.initialize(viewer.value)
+				await startViewportBuildingLoader()
 			} else if (!newValue && viewportBuildingLoader) {
 				// Disable viewport streaming
 				logger.debug('[useViewportLoading] Disabling viewport streaming')
 				await viewportBuildingLoader.shutdown()
 				viewportBuildingLoader = null
 			}
+		}
+	)
+
+	/** Pause tile loading while the deck.gl renderer covers the viewer (#1247). */
+	const stopDeckGlRendererWatch = watch(
+		() => featureFlagStore.isEnabled('deckglRenderer'),
+		(deckOn) => {
+			viewportBuildingLoader?.setPaused(deckOn)
 		}
 	)
 
@@ -300,6 +325,7 @@ export function useViewportLoading(viewer, getCamera, getFeaturepicker) {
 		// Stop the watchers before tearing down loaders — otherwise a final tick can
 		// fire async work against a destroyed viewer.
 		stopViewportStreamingWatch()
+		stopDeckGlRendererWatch()
 		stopGrid250mWatch()
 
 		// Clean up viewport building loader if initialized

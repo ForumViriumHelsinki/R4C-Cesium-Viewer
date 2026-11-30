@@ -169,6 +169,8 @@ export default class ViewportBuildingLoader {
 		// Camera event tracking
 		this.debounceTimeout = null
 		this.isInitialized = false
+		/** @type {boolean} No tiles load while paused (deck.gl renderer on, #1247) */
+		this.paused = false
 		this.cameraMovedHandler = null
 		/** @type {((collection: unknown, dataSource: {name?: string}) => void)|null} Listener on viewer.dataSources.dataSourceRemoved */
 		this.dataSourceRemovedHandler = null
@@ -527,6 +529,11 @@ export default class ViewportBuildingLoader {
 	async updateViewport() {
 		if (!this.viewer || this.viewer.isDestroyed?.()) {
 			logger.warn('[ViewportBuildingLoader] Viewer not initialized or destroyed')
+			return
+		}
+
+		if (this.paused) {
+			logger.debug('[ViewportBuildingLoader] Paused, skipping building load')
 			return
 		}
 
@@ -1454,6 +1461,36 @@ export default class ViewportBuildingLoader {
 		this.abortInFlightTileLoads()
 		if (cancelled > 0) {
 			logger.debug(`[ViewportBuildingLoader] Cancelled ${cancelled} pending tile loads`)
+		}
+	}
+
+	/**
+	 * Pause or resume tile loading.
+	 *
+	 * While the deck.gl renderer covers the Cesium viewer, its camera still
+	 * follows deck's, so the loader kept fetching tiles nobody could see (#1247).
+	 * Pausing aborts in-flight loads and ignores camera moves and retries;
+	 * loaded tiles stay. Resuming loads the current view.
+	 *
+	 * @param {boolean} paused - Whether loading is paused
+	 * @returns {void}
+	 */
+	setPaused(paused) {
+		if (this.paused === paused) return
+		this.paused = paused
+		if (paused) {
+			if (this.debounceTimeout) {
+				clearTimeout(this.debounceTimeout)
+				this.debounceTimeout = null
+			}
+			this.cancelPrefetch()
+			this.cancelPendingLoads()
+			return
+		}
+		if (this.viewer) {
+			this.updateViewport().catch((error) => {
+				logger.error('Failed to update viewport after resuming:', error)
+			})
 		}
 	}
 

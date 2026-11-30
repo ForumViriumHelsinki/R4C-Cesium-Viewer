@@ -116,6 +116,28 @@ function followCesium(next) {
 	deck?.setProps({ initialViewState: /** @type {any} */ ({ ...next }) })
 }
 
+/** The Cesium globe hidden while deck covers it, with its previous `show`. */
+let hiddenGlobe = null
+
+function restoreCesiumGlobe() {
+	if (!hiddenGlobe) return
+	hiddenGlobe.globe.show = hiddenGlobe.show
+	hiddenGlobe = null
+}
+
+/**
+ * Hide the Cesium globe under deck. A hidden globe selects and loads no terrain
+ * or imagery tiles, so the covered viewer stops fetching EPSG:4326 imagery
+ * that deck does not use (#1247).
+ */
+function hideCesiumGlobe(viewer) {
+	restoreCesiumGlobe()
+	const globe = viewer?.scene?.globe
+	if (!globe) return
+	hiddenGlobe = { globe, show: globe.show }
+	globe.show = false
+}
+
 /** (Re)start camera sync whenever the viewer appears or is replaced. */
 function startCameraSync(viewer) {
 	cameraSync?.dispose()
@@ -131,6 +153,7 @@ function startCameraSync(viewer) {
 const stopViewerWatch = watch(
 	() => globalStore.cesiumViewer,
 	(viewer) => {
+		hideCesiumGlobe(viewer)
 		const fresh = !cameraSync
 		startCameraSync(viewer)
 		// The viewer arrived after deck (flag on at page load): open at its camera.
@@ -139,6 +162,7 @@ const stopViewerWatch = watch(
 )
 
 onMounted(async () => {
+	hideCesiumGlobe(globalStore.cesiumViewer)
 	const w = /** @type {any} */ (window)
 	try {
 		const [core, layers, geoLayers] = await Promise.all([
@@ -171,6 +195,7 @@ onBeforeUnmount(() => {
 	geojson.dispose()
 	stopStateWatch()
 	stopViewerWatch()
+	restoreCesiumGlobe()
 	// Keep the view when the flag turns off: dispose applies any deck move not
 	// yet handed to Cesium.
 	try {
