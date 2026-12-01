@@ -1,0 +1,50 @@
+name: Upstream Contract
+
+# Checks the live services the app reads against the shapes the mocks assume
+# (scripts/upstream-contract.mjs, #1079). The test suites answer these services
+# from mocks, so this is the one place an outage or a schema change shows up.
+# A red run here is about an upstream, never about a change under review, so it
+# does not run on pull requests and no ruleset requires it.
+
+on:
+  schedule:
+    # 06:17 UTC daily. Production pygeoapi was unavailable around 02:00-05:00
+    # UTC on several nights in late 2026-11; those outages still show here as
+    # `down` if they move into this slot.
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  contract:
+    name: Live upstream contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # Pinned for reproducible builds
+
+      # The pygeoapi checks compare each live collection with the mock API's
+      # answer to the same query.
+      - name: Start mock API
+        working-directory: mock-api
+        run: |
+          bun install --frozen-lockfile
+          bun run generate --density 5
+          nohup bun run start > ../mock-api.log 2>&1 &
+          timeout 30 bash -c 'until curl -sf -o /dev/null http://localhost:5050/health; do sleep 1; done'
+
+      - name: Check live upstreams
+        run: node scripts/upstream-contract.mjs
