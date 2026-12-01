@@ -47,41 +47,11 @@ export const PYGEOAPI_COLLECTIONS = [
 ]
 
 /**
- * Mock-only properties already recorded, per collection. Each entry names the
- * issue that fixes it. Found on 2026-12-01 by this script's first run.
+ * Mock-only properties already recorded, per collection, as
+ * `{ issue, missingLive: [names] }`. Each entry names the issue that fixes it.
+ * Empty: the mock fixtures match the live collections (#1256).
  */
-export const KNOWN_DRIFT = {
-	hsy_buildings_optimized: {
-		issue: 1256,
-		missingLive: [
-			'avg_temp_c',
-			'avgheatexposure',
-			'avgheatexposuretobuilding',
-			'c_kayttark',
-			'c_valmpvm',
-			'distancetounder40',
-			'i_kerrlkm',
-			'id',
-			'katunimi_suomi',
-			'measured_height',
-			'osoitenumero',
-			'pop_d_0_9',
-			'pop_d_10_19',
-			'pop_d_20_29',
-			'pop_d_30_39',
-			'pop_d_40_49',
-			'pop_d_50_59',
-			'pop_d_60_69',
-			'pop_d_70_79',
-			'pop_d_over80',
-			'posno',
-			'ratu',
-			'year_of_construction',
-		],
-	},
-	heatexposure_optimized: { issue: 1256, missingLive: ['date', 'heatexposure', 'id', 'temp_c'] },
-	urban_heat_building: { issue: 1256, missingLive: ['i_kerrlkm'] },
-}
+export const KNOWN_DRIFT = {}
 
 /**
  * Judges a collection's mock-only properties against its KNOWN_DRIFT entry.
