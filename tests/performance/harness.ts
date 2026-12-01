@@ -15,10 +15,13 @@
  * - Per-click latency, a round-trip responsiveness probe and long-task totals
  *   are logged and written to PERF_RESULTS_DIR as informational output. On a
  *   failed test the page's screenshot and Playwright trace are saved there too.
+ * - Every page gets installMockNetwork() (mockNetwork.ts), so no request leaves
+ *   the runner; closeTrackedPages() returns what the guard had to block.
  */
 import { appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
+import { installMockNetwork, isExternal, type NetworkLog } from './mockNetwork'
 
 /** Where metrics and failure artifacts go; the CI job uploads this directory. */
 const RESULTS_DIR = process.env.PERF_RESULTS_DIR ?? 'performance-results'
@@ -55,6 +58,7 @@ interface PageMetrics {
 	clickMs: number[]
 	probeMs: number[]
 	canvasBox: { x: number; y: number; width: number; height: number } | null
+	network: NetworkLog
 }
 
 const trackedPages = new Map<Page, PageMetrics>()
@@ -76,10 +80,29 @@ function installLongTaskCounter(): void {
 	}
 }
 
-/** Opens a page that closeTrackedPages() will close, with tracing and a long-task counter. */
-export async function openPage(browser: Browser): Promise<Page> {
+/**
+ * Opens a page that closeTrackedPages() will close, with tracing, a long-task
+ * counter and the mocked network.
+ *
+ * `mockNetwork: false` is for the bundle-cache test only: Playwright turns the
+ * HTTP cache off on a page with any route, and that test measures the cache.
+ * Its external requests are recorded as `live`, not blocked; the browser's
+ * --host-resolver-rules (load.test.ts) still stops cross-origin ones.
+ */
+export async function openPage(
+	browser: Browser,
+	{ mockNetwork = true }: { mockNetwork?: boolean } = {}
+): Promise<Page> {
 	const page = await browser.newPage()
-	trackedPages.set(page, { readyMs: null, clickMs: [], probeMs: [], canvasBox: null })
+	const network: NetworkLog = mockNetwork
+		? await installMockNetwork(page)
+		: { unmocked: [], live: [] }
+	if (!mockNetwork) {
+		page.on('request', (request) => {
+			if (isExternal(request.url())) network.live.push(request.url())
+		})
+	}
+	trackedPages.set(page, { readyMs: null, clickMs: [], probeMs: [], canvasBox: null, network })
 	await page.addInitScript(installLongTaskCounter)
 	// Actions, console and network only: DOM snapshots and a screencast would add
 	// renderer work to the very thread these tests measure.
@@ -204,6 +227,33 @@ export async function clickByLabel(page: Page, label: string): Promise<void> {
 	if (!clicked) throw new Error(`no control with aria-label "${label}"`)
 }
 
+/**
+ * Moves the camera to look at (lon, lat) from `heightM` metres, pitched 45°
+ * down. Below 3000 m (VIEWPORT.MAX_CAMERA_HEIGHT_FOR_BUILDING_LOADS) the
+ * viewport loader requests the building tiles in view from /pygeoapi, so a move
+ * to an area not yet loaded causes API traffic, which a map click does not
+ * reliably do (#1079). Cartesian3 is taken from the camera, since the app does
+ * not expose a Cesium global.
+ */
+export async function viewFrom(
+	page: Page,
+	lon: number,
+	lat: number,
+	heightM: number
+): Promise<void> {
+	await page.evaluate(
+		([longitude, latitude, height]) => {
+			const viewer = (window as unknown as { __viewer: any }).__viewer
+			const Cartesian3 = viewer.camera.position.constructor
+			viewer.camera.setView({
+				destination: Cartesian3.fromDegrees(longitude, latitude, height),
+				orientation: { heading: 0, pitch: -Math.PI / 4, roll: 0 },
+			})
+		},
+		[lon, lat, heightM] as const
+	)
+}
+
 /** The page's WebGL renderer string, or '' when WEBGL_debug_renderer_info is unavailable. */
 export async function webglRenderer(page: Page): Promise<string> {
 	return page.evaluate(() => {
@@ -274,10 +324,12 @@ const slug = (text: string) =>
  * test failed, saves each page's screenshot and trace to RESULTS_DIR first.
  * Every step is bounded and tolerates a hung, crashed or already-closed page, so
  * the pages are always closed.
+ * @returns the external URLs the network guard blocked on those pages
  */
-export async function closeTrackedPages(test: string, failed: boolean): Promise<void> {
+export async function closeTrackedPages(test: string, failed: boolean): Promise<string[]> {
 	const pages = [...trackedPages.entries()]
 	trackedPages.clear()
+	const unmocked = pages.flatMap(([, metrics]) => metrics.network.unmocked)
 	await Promise.all(
 		pages.map(async ([page, metrics], index) => {
 			const name = `${slug(test)}-${index}`
@@ -293,6 +345,8 @@ export async function closeTrackedPages(test: string, failed: boolean): Promise<
 				clickMs: summarise(metrics.clickMs),
 				probeMs: summarise(metrics.probeMs),
 				longTasks,
+				unmocked: metrics.network.unmocked.length,
+				live: metrics.network.live.length,
 			})
 			const tracing = page.context().tracing
 			if (failed) {
@@ -306,8 +360,12 @@ export async function closeTrackedPages(test: string, failed: boolean): Promise<
 			} else {
 				await bounded(tracing.stop(), 10_000, undefined)
 			}
+			// Route callbacks still in flight (a mock fetch, the latency delay) would
+			// reject once the page is gone and surface as unhandled errors.
+			await bounded(page.unrouteAll({ behavior: 'ignoreErrors' }), 10_000, undefined)
 			// A page from browser.newPage() owns its context; closing it closes both.
 			await bounded(page.close(), 10_000, undefined)
 		})
 	)
+	return unmocked
 }
