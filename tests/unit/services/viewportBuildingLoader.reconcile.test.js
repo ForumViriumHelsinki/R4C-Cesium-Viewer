@@ -11,7 +11,7 @@
  */
 
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ViewportBuildingLoader from '@/services/viewportBuildingLoader.js'
 
 vi.mock('@/services/unifiedLoader.js', () => ({
@@ -264,19 +264,164 @@ describe('ViewportBuildingLoader reconciles loadedTiles with the viewer', () => 
 
 			expect(loadLayer.mock.calls.length).toBe(coveredTiles().length)
 		})
+	})
 
-		it('gives up after a bounded number of retries', async () => {
+	describe('per-tile backoff (#1073, #1216)', () => {
+		afterEach(async () => {
+			await loader.shutdown()
+			vi.useRealTimers()
+		})
+
+		const attemptsFor = (key) =>
+			loadLayer.mock.calls.filter(([c]) => c.layerId === `viewport_buildings_hsy_${key}`).length
+
+		it('does not re-queue a failed tile on a camera move inside its backoff window', async () => {
+			vi.useFakeTimers()
 			const failing = coveredTiles()[0]
+			let fail = true
 			loadLayer.mockImplementation(async ({ layerId }) => {
-				if (layerId.endsWith(failing)) throw new Error('HTTP 504')
+				if (layerId.endsWith(failing) && fail) throw new Error('HTTP 504')
 				return featureCollection()
 			})
-			await loader.updateViewport()
-			for (let i = 0; i < 10; i++) await drain(loader)
 
-			const attempts = loadLayer.mock.calls.filter(([c]) => c.layerId.endsWith(failing)).length
-			expect(attempts).toBe(1 + loader.maxTileRetries)
+			await loader.updateViewport()
+			await vi.advanceTimersByTimeAsync(10)
+			expect(attemptsFor(failing)).toBe(1)
+
+			// A camera stop 1 s later is inside the 2 s backoff
+			await vi.advanceTimersByTimeAsync(1000)
+			await loader.updateViewport()
+			await vi.advanceTimersByTimeAsync(10)
+			expect(attemptsFor(failing)).toBe(1)
+
+			// After the window the tile loads without another camera move
+			fail = false
+			await vi.advanceTimersByTimeAsync(2000)
+			expect(attemptsFor(failing)).toBe(2)
+			expect(loader.loadedTiles.has(failing)).toBe(true)
 		})
+
+		it('keeps retrying a visible tile through a long outage at a bounded rate', async () => {
+			vi.useFakeTimers()
+			const failing = coveredTiles()[0]
+			let outage = true
+			loadLayer.mockImplementation(async ({ layerId }) => {
+				if (layerId.endsWith(failing) && outage) throw new Error('HTTP 503')
+				return featureCollection()
+			})
+
+			await loader.updateViewport()
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+			const duringOutage = attemptsFor(failing)
+			// 2 + 4 + 8 + 16 s, then one attempt per 30 s ceiling
+			expect(duringOutage).toBeGreaterThan(1 + 4)
+			expect(duringOutage).toBeLessThanOrEqual(1 + 4 + Math.ceil((5 * 60 - 30) / 30))
+
+			// The outage ends; the tile loads with no camera move
+			outage = false
+			await vi.advanceTimersByTimeAsync(30 * 1000)
+			expect(loader.loadedTiles.has(failing)).toBe(true)
+			expect(dataSources.some((d) => d.name === `Buildings Viewport HSY ${failing}`)).toBe(true)
+		})
+
+		it('stops retrying a failed tile once it is out of view', async () => {
+			vi.useFakeTimers()
+			const failing = coveredTiles()[0]
+			loadLayer.mockImplementation(async ({ layerId }) => {
+				if (layerId.endsWith(failing)) throw new Error('HTTP 503')
+				return featureCollection()
+			})
+
+			await loader.updateViewport()
+			await vi.advanceTimersByTimeAsync(10)
+			// Fly about 50 km away
+			loader.viewer.lookAt(
+				{ west: 25.4005, south: 60.4005, east: 25.4395, north: 60.4395 },
+				{ lon: 25.42, lat: 60.401 }
+			)
+			await loader.updateViewport()
+			await vi.advanceTimersByTimeAsync(10)
+			const before = attemptsFor(failing)
+
+			await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+			expect(attemptsFor(failing)).toBe(before)
+		})
+	})
+
+	describe('tiles that loaded with no buildings (#1215)', () => {
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		it('does not let unifiedLoader cache an empty tile response', async () => {
+			await loader.updateViewport()
+			await drain(loader)
+
+			const { options } = loadLayer.mock.calls[0][0]
+			expect(options.cacheIf(emptyCollection())).toBe(false)
+			expect(options.cacheIf(featureCollection())).toBe(true)
+		})
+
+		it('fetches an empty tile again once its recheck window has passed', async () => {
+			vi.useFakeTimers({ toFake: ['Date'] })
+			loadLayer.mockImplementation(async () => emptyCollection())
+			await loader.updateViewport()
+			await drain(loader)
+			const callsBefore = loadLayer.mock.calls.length
+
+			vi.setSystemTime(Date.now() + loader.emptyTileRecheckMs + 1)
+			await loader.updateViewport()
+			await drain(loader)
+
+			expect(loadLayer.mock.calls.length).toBe(callsBefore * 2)
+		})
+	})
+
+	it('loads nothing while paused and catches up when resumed (#1247)', async () => {
+		loader.setPaused(true)
+		await loader.updateViewport()
+		await drain(loader)
+		expect(loadLayer).not.toHaveBeenCalled()
+
+		loader.setPaused(false)
+		await drain(loader)
+		expect(viewportDataSources()).toHaveLength(coveredTiles().length)
+	})
+
+	it('aborts in-flight tile loads when paused (#1247)', async () => {
+		loadLayer.mockImplementation(() => new Promise(() => {}))
+		await loader.updateViewport()
+		loader.setPaused(true)
+
+		expect(loader.unifiedLoader.cancelLoading).toHaveBeenCalled()
+	})
+
+	it('does not show a tile that finishes loading after the camera left it (#1072)', async () => {
+		const key = coveredTiles()[0]
+		let release
+		loadLayer.mockImplementation(async ({ layerId }) => {
+			if (layerId === `viewport_buildings_hsy_${key}`) {
+				await new Promise((resolve) => {
+					release = resolve
+				})
+			}
+			return featureCollection()
+		})
+
+		await loader.updateViewport()
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		// The camera flies away while the tile is in flight
+		loader.viewer.lookAt(
+			{ west: 25.4005, south: 60.4005, east: 25.4395, north: 60.4395 },
+			{ lon: 25.42, lat: 60.401 }
+		)
+		await loader.updateViewport()
+		release()
+		await drain(loader)
+
+		const ds = dataSources.find((d) => d.name === `Buildings Viewport HSY ${key}`)
+		if (ds) expect(ds.show).toBe(false)
+		expect(loader.revealDatasource).not.toHaveBeenCalledWith(ds)
 	})
 
 	it('discards a tile fetched for the other view mode and loads it again', async () => {

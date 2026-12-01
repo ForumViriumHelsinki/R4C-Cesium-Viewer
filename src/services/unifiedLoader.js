@@ -89,6 +89,7 @@ export class UnexpectedContentTypeError extends Error {
  * @property {boolean} [background=false] - Load in background (low priority)
  * @property {string} [priority='normal'] - Loading priority: 'critical', 'high', 'normal', 'low', 'background'
  * @property {boolean} [cacheOnly=false] - Cache data but don't return it (for prefetching)
+ * @property {(data: any) => boolean} [cacheIf] - Cache a fetched response only when this returns true
  * @property {boolean} [enableYielding] - Hint to yield to the main thread between batches (consumed by some processors)
  * @property {number} [yieldInterval] - Number of batches between yields when enableYielding is set
  */
@@ -218,6 +219,7 @@ class UnifiedLoader {
 			background = false,
 			priority = 'normal',
 			cacheOnly = false,
+			cacheIf,
 		} = options
 
 		// A single AbortController owns this layer's whole lifecycle (cache check,
@@ -266,7 +268,7 @@ class UnifiedLoader {
 			}
 
 			// Cache the data if enabled
-			if (cache && data) {
+			if (cache && data && (!cacheIf || cacheIf(data))) {
 				await this.cacheData(layerId, url, data, cacheTTL)
 			}
 

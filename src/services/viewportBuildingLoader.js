@@ -78,11 +78,27 @@ const CONFIG = {
 	MAX_TILE_DISTANCE_M: 10000,
 	/** First retry delay for a failed tile load (ms); doubles per attempt */
 	RETRY_BASE_DELAY_MS: 2000,
-	/** Longest delay between tile load retries (ms) */
+	/**
+	 * Longest delay between tile load retries (ms). A tile in view keeps being
+	 * retried at this interval for as long as it fails (#1216).
+	 */
 	RETRY_MAX_DELAY_MS: 30000,
-	/** Retries per tile before waiting for the next camera move */
-	MAX_TILE_RETRIES: 4,
+	/**
+	 * How long a tile that loaded with no buildings counts as loaded (ms).
+	 * Water and forest tiles are not refetched on every camera move, and an
+	 * empty response from an upstream fault does not stick for long (#1215).
+	 */
+	EMPTY_TILE_RECHECK_MS: 2 * 60 * 1000,
 }
+
+/**
+ * Whether a tile response holds buildings. Only those are cached: an empty
+ * FeatureCollection may come from an upstream fault (#1215).
+ *
+ * @param {{features?: unknown[]}|null|undefined} data - Tile response
+ * @returns {boolean}
+ */
+const hasFeatures = (data) => (data?.features?.length ?? 0) > 0
 
 /** Thrown when a tile's response belongs to a view mode the user has left. */
 class StaleTileError extends Error {
@@ -153,6 +169,8 @@ export default class ViewportBuildingLoader {
 		// Camera event tracking
 		this.debounceTimeout = null
 		this.isInitialized = false
+		/** @type {boolean} No tiles load while paused (deck.gl renderer on, #1247) */
+		this.paused = false
 		this.cameraMovedHandler = null
 		/** @type {((collection: unknown, dataSource: {name?: string}) => void)|null} Listener on viewer.dataSources.dataSourceRemoved */
 		this.dataSourceRemovedHandler = null
@@ -160,14 +178,20 @@ export default class ViewportBuildingLoader {
 		this.reconcileTimeout = null
 
 		// Failed tile retries
-		/** @type {Map<string, number>} Consecutive failed loads per tile key */
-		this.tileFailureCounts = new Map()
+		/**
+		 * Consecutive failed loads per tile key and when the tile may be fetched
+		 * again (ms since epoch). Gates camera-move updates as well as the retry
+		 * timer, so a failing tile is not re-queued on every camera stop (#1073).
+		 * @type {Map<string, {count: number, retryAt: number}>}
+		 */
+		this.tileFailures = new Map()
 		/** @type {ReturnType<typeof setTimeout>|null} Pending retry of failed tiles */
 		this.retryTimeout = null
 		/** @type {number|null} When the pending retry fires (ms since epoch) */
 		this.retryDueAt = null
 		this.retryBaseDelayMs = CONFIG.RETRY_BASE_DELAY_MS
-		this.maxTileRetries = CONFIG.MAX_TILE_RETRIES
+		this.retryMaxDelayMs = CONFIG.RETRY_MAX_DELAY_MS
+		this.emptyTileRecheckMs = CONFIG.EMPTY_TILE_RECHECK_MS
 
 		// Cesium scratch objects for performance (reuse to avoid GC)
 		// Initialized lazily after Cesium is loaded
@@ -395,14 +419,15 @@ export default class ViewportBuildingLoader {
 	}
 
 	/**
-	 * Schedule another viewport update after a tile load failed.
+	 * Record a failed tile load and schedule the viewport update that retries it.
 	 *
 	 * Without this a tile that failed after unifiedLoader's own retries (HTTP
 	 * 429 bursts, gateway timeouts, an open circuit breaker) stayed empty until
 	 * the next camera move. Cancelled loads are not retried: the code that
 	 * cancelled them decides what loads next. A tile from the previous view mode
-	 * is retried at once; other failures back off exponentially and stop after
-	 * `maxTileRetries`, leaving the next camera move to try again.
+	 * is retried at once. Other failures back off exponentially up to
+	 * `retryMaxDelayMs` and keep retrying at that interval while the tile stays
+	 * in view, so tiles load again after an outage ends (#1216).
 	 *
 	 * @param {string} tileKey - Tile that failed
 	 * @param {unknown} error - The rejection
@@ -412,25 +437,57 @@ export default class ViewportBuildingLoader {
 		const name = /** @type {{name?: string}} */ (error)?.name
 		if (name === 'AbortError') return
 
-		let delay = 0
-		if (name !== 'StaleTileError') {
-			const failures = (this.tileFailureCounts.get(tileKey) || 0) + 1
-			this.tileFailureCounts.set(tileKey, failures)
-			if (failures > this.maxTileRetries) return
-			delay = Math.min(CONFIG.RETRY_MAX_DELAY_MS, this.retryBaseDelayMs * 2 ** (failures - 1))
+		const now = Date.now()
+		if (name === 'StaleTileError') {
+			this.scheduleRetryAt(now)
+			return
 		}
 
-		// One pending update retries every failed tile still in view; keep the
-		// earliest so a short delay is not held back by a longer one.
-		if (this.retryTimeout && delay >= (this.retryDueAt ?? 0) - Date.now()) return
+		const count = (this.tileFailures.get(tileKey)?.count || 0) + 1
+		const delay = Math.min(this.retryMaxDelayMs, this.retryBaseDelayMs * 2 ** (count - 1))
+		this.tileFailures.set(tileKey, { count, retryAt: now + delay })
+		this.scheduleRetryAt(now + delay)
+	}
+
+	/**
+	 * Run a viewport update at `dueAt`, unless one is already due earlier.
+	 *
+	 * One pending update retries every failed tile still in view. Tiles still in
+	 * their backoff then reschedule it from `loadMissingTiles`, so a short delay
+	 * that fires first does not strand a tile with a longer one.
+	 *
+	 * @param {number} dueAt - When to run the update (ms since epoch)
+	 * @private
+	 */
+	scheduleRetryAt(dueAt) {
+		if (this.retryTimeout && dueAt >= (this.retryDueAt ?? 0)) return
 		if (this.retryTimeout) clearTimeout(this.retryTimeout)
-		this.retryDueAt = Date.now() + delay
-		this.retryTimeout = setTimeout(() => {
-			this.retryTimeout = null
-			this.updateViewport().catch((err) => {
-				logger.error('Failed to retry tile loads:', err)
-			})
-		}, delay)
+		this.retryDueAt = dueAt
+		this.retryTimeout = setTimeout(
+			() => {
+				this.retryTimeout = null
+				this.retryDueAt = null
+				this.updateViewport().catch((err) => {
+					logger.error('Failed to retry tile loads:', err)
+				})
+			},
+			Math.max(0, dueAt - Date.now())
+		)
+	}
+
+	/**
+	 * Whether a tile's loaded data still stands. A tile that loaded with no
+	 * buildings stands for `emptyTileRecheckMs`, then is fetched again (#1215).
+	 *
+	 * @param {string} tileKey - Tile key
+	 * @param {number} now - Current time (ms since epoch)
+	 * @returns {boolean}
+	 * @private
+	 */
+	isTileCurrent(tileKey, now) {
+		const metadata = this.loadedTiles.get(tileKey)
+		if (!metadata) return false
+		return metadata.entityCount > 0 || now - metadata.loadedAt < this.emptyTileRecheckMs
 	}
 
 	/**
@@ -472,6 +529,11 @@ export default class ViewportBuildingLoader {
 	async updateViewport() {
 		if (!this.viewer || this.viewer.isDestroyed?.()) {
 			logger.warn('[ViewportBuildingLoader] Viewer not initialized or destroyed')
+			return
+		}
+
+		if (this.paused) {
+			logger.debug('[ViewportBuildingLoader] Paused, skipping building load')
 			return
 		}
 
@@ -662,9 +724,26 @@ export default class ViewportBuildingLoader {
 	 * @returns {Promise<void>}
 	 */
 	async loadMissingTiles(tileKeys) {
-		const missingTiles = tileKeys.filter(
-			(key) => !this.loadedTiles.has(key) && !this.loadingTiles.has(key)
-		)
+		const now = Date.now()
+		const required = new Set(tileKeys)
+		// A tile that left the view gets a fresh retry budget once its backoff ends
+		for (const [key, failure] of this.tileFailures) {
+			if (!required.has(key) && failure.retryAt <= now) this.tileFailures.delete(key)
+		}
+
+		const missingTiles = []
+		let nextRetryAt = Infinity
+		for (const key of tileKeys) {
+			if (this.loadingTiles.has(key) || this.isTileCurrent(key, now)) continue
+			const retryAt = this.tileFailures.get(key)?.retryAt ?? 0
+			if (retryAt > now) {
+				// Inside its backoff: leave it to the retry timer (#1073)
+				nextRetryAt = Math.min(nextRetryAt, retryAt)
+				continue
+			}
+			missingTiles.push(key)
+		}
+		if (nextRetryAt !== Infinity) this.scheduleRetryAt(nextRetryAt)
 
 		// The queue holds only the current viewport's tiles. Appending kept the
 		// previous viewports' tiles queued and added a duplicate of every pending
@@ -695,7 +774,7 @@ export default class ViewportBuildingLoader {
 			const tileKey = this.loadingQueue.shift()
 
 			// Skip if already loading or loaded
-			if (this.loadingTiles.has(tileKey) || this.loadedTiles.has(tileKey)) {
+			if (this.loadingTiles.has(tileKey) || this.isTileCurrent(tileKey, Date.now())) {
 				continue
 			}
 
@@ -709,16 +788,18 @@ export default class ViewportBuildingLoader {
 					this.activeLoads--
 					this.loadingTiles.delete(tileKey)
 
-					// Show the newly loaded tile
-					// Keep it hidden if the grid became active during load
+					// Show the newly loaded tile. Keep it hidden if the grid became
+					// active during load, or if the camera has left it (#1072):
+					// updateTileVisibility shows it if the camera comes back, and
+					// eviction decides whether to keep it.
 					const viewPrefix = this.toggleStore.helsinkiView ? 'Helsinki' : 'HSY'
 					const datasourceName = `Buildings Viewport ${viewPrefix} ${tileKey}`
 					const datasource = this.datasourceService.getDataSourceByName(datasourceName)
 					if (datasource) {
-						if (this.toggleStore.grid250m) {
+						if (this.toggleStore.grid250m || !this.visibleTiles.has(tileKey)) {
 							datasource.show = false
 							logger.debug(
-								`[ViewportBuildingLoader] Tile ${tileKey} loaded but hidden (grid active)`
+								`[ViewportBuildingLoader] Tile ${tileKey} loaded but hidden (grid active or out of view)`
 							)
 						} else {
 							this.revealDatasource(datasource)
@@ -803,6 +884,7 @@ export default class ViewportBuildingLoader {
 				options: {
 					cache: true,
 					cacheTTL: CONFIG.CACHE_TTL,
+					cacheIf: hasFeatures,
 					retries: 2,
 					progressive: false,
 					priority: 'normal',
@@ -852,7 +934,7 @@ export default class ViewportBuildingLoader {
 				loadedAt: Date.now(),
 				datasourceName: entityCount > 0 ? this.getTileDatasourceName(tileKey) : null,
 			})
-			this.tileFailureCounts.delete(tileKey)
+			this.tileFailures.delete(tileKey)
 
 			logger.debug(`[ViewportBuildingLoader] ✅ Tile ${tileKey} loaded successfully`)
 		} catch (error) {
@@ -1383,6 +1465,36 @@ export default class ViewportBuildingLoader {
 	}
 
 	/**
+	 * Pause or resume tile loading.
+	 *
+	 * While the deck.gl renderer covers the Cesium viewer, its camera still
+	 * follows deck's, so the loader kept fetching tiles nobody could see (#1247).
+	 * Pausing aborts in-flight loads and ignores camera moves and retries;
+	 * loaded tiles stay. Resuming loads the current view.
+	 *
+	 * @param {boolean} paused - Whether loading is paused
+	 * @returns {void}
+	 */
+	setPaused(paused) {
+		if (this.paused === paused) return
+		this.paused = paused
+		if (paused) {
+			if (this.debounceTimeout) {
+				clearTimeout(this.debounceTimeout)
+				this.debounceTimeout = null
+			}
+			this.cancelPrefetch()
+			this.cancelPendingLoads()
+			return
+		}
+		if (this.viewer) {
+			this.updateViewport().catch((error) => {
+				logger.error('Failed to update viewport after resuming:', error)
+			})
+		}
+	}
+
+	/**
 	 * Clear all loaded tiles and reset state
 	 * Useful for switching between viewport-based and postal code-based loading modes.
 	 *
@@ -1449,7 +1561,8 @@ export default class ViewportBuildingLoader {
 			clearTimeout(this.retryTimeout)
 			this.retryTimeout = null
 		}
-		this.tileFailureCounts.clear()
+		this.retryDueAt = null
+		this.tileFailures.clear()
 		if (this.dataSourceRemovedHandler) {
 			this.viewer?.dataSources?.dataSourceRemoved?.removeEventListener(
 				this.dataSourceRemovedHandler
@@ -1683,6 +1796,7 @@ export default class ViewportBuildingLoader {
 				options: {
 					cache: true,
 					cacheTTL: CONFIG.CACHE_TTL,
+					cacheIf: hasFeatures,
 					retries: 1, // Fewer retries for prefetch (non-critical)
 					cacheOnly: true, // New flag: store in cache but don't return data
 				},
