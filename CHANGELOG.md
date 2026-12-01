@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.2](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.1...r4c-cesium-viewer-v1.61.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **buildings:** recover failed and empty tiles, pause loading under deck.gl ([#1254](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1254)) ([2a0dfe4](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/2a0dfe4161bf01cef6a81ac594ef11b26af340dc))
+
 ## [1.61.1](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.0...r4c-cesium-viewer-v1.61.1) (2026-11-30)
 
 
