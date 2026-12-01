@@ -214,7 +214,17 @@ export function useViewportLoading(viewer, getCamera, getFeaturepicker) {
 		viewportBuildingLoader = loader
 		// The deck.gl renderer hides the Cesium viewer; load nothing for it (#1247)
 		loader.setPaused(featureFlagStore.isEnabled('deckglRenderer'))
-		await loader.initialize(viewer.value)
+		try {
+			await loader.initialize(viewer.value)
+		} catch (error) {
+			// Let the next call start over instead of keeping a loader that never
+			// initialized; drop any listener it attached before failing
+			if (viewportBuildingLoader === loader) viewportBuildingLoader = null
+			await loader.shutdown().catch((shutdownError) => {
+				logger.warn('[useViewportLoading] Failed loader did not shut down:', shutdownError)
+			})
+			throw error
+		}
 	}
 
 	/**

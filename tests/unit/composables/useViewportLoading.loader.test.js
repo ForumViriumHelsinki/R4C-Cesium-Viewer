@@ -11,11 +11,14 @@ import { useViewportLoading } from '@/composables/useViewportLoading.js'
 import { useFeatureFlagStore } from '@/stores/featureFlagStore'
 
 const loaders = []
+let failInitialize = false
 vi.mock('@/services/datasource.js', () => ({ default: class {} }))
 vi.mock('@/services/viewportBuildingLoader.js', () => ({
 	default: class {
 		constructor() {
-			this.initialize = vi.fn(async () => {})
+			this.initialize = vi.fn(async () => {
+				if (failInitialize) throw new Error('globe not ready')
+			})
 			this.shutdown = vi.fn(async () => {})
 			this.setPaused = vi.fn()
 			loaders.push(this)
@@ -49,6 +52,7 @@ describe('useViewportLoading loader ownership', { tags: ['@unit'] }, () => {
 
 	beforeEach(() => {
 		loaders.length = 0
+		failInitialize = false
 		setActivePinia(createPinia())
 		flags = useFeatureFlagStore()
 		flags.setFlag('viewportStreaming', false)
@@ -76,6 +80,18 @@ describe('useViewportLoading loader ownership', { tags: ['@unit'] }, () => {
 		await Promise.all([loading.initViewportStreaming(), loading.initViewportStreaming()])
 
 		expect(loaders).toHaveLength(1)
+	})
+
+	it('creates a new loader after a failed initialize', async () => {
+		flags.setFlag('viewportStreaming', true)
+		const loading = mountComposable()
+		failInitialize = true
+		await expect(loading.initViewportStreaming()).rejects.toThrow('globe not ready')
+		failInitialize = false
+		await loading.initViewportStreaming()
+
+		expect(loaders).toHaveLength(2)
+		expect(loaders[1].initialize).toHaveBeenCalled()
 	})
 
 	it('pauses the loader while the deck.gl renderer is on', async () => {
