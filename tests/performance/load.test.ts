@@ -1,4 +1,4 @@
-import { type Browser, chromium, type Page } from 'playwright'
+import { type Browser, chromium, type Page, type Request } from 'playwright'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { TEST_TIMEOUTS } from '../e2e/helpers/test-helpers'
 import {
@@ -11,8 +11,10 @@ import {
 	openPage,
 	probeResponsiveness,
 	recordMetric,
+	viewFrom,
 	webglRenderer,
 } from './harness'
+import { assertMockApiReady } from './mockNetwork'
 
 // Localhost URL for performance tests.
 // CI serves the production bundle via `bun run preview` on :4173 (see the
@@ -89,8 +91,58 @@ const GRID_TO_CAPITAL_BUDGET_MS = 3000
 /** Bound on the grid load and on the transition back, so a hang fails with a message. */
 const GRID_LOAD_TIMEOUT_MS = 30000
 
-/** How long a test waits for a route handler to see a request (Node-side poll). */
-const ROUTE_WAIT_MS = 10000
+/**
+ * How long a test waits for a route handler to see a request (Node-side poll).
+ * Against the preview build a move's first tile request started about 3 s after
+ * it locally (SwiftShader); the CI runner is slower.
+ */
+const ROUTE_WAIT_MS = process.env.CI ? 20000 : 10000
+
+/**
+ * Areas the camera moves to so the viewport loader requests their building
+ * tiles. All lie outside the start view (Helsinki centre at 2800 m), whose 50
+ * tiles (lon 24.90-24.99) are still loading, three at a time, when a test
+ * starts; tileIn() keeps those from being credited to a move, so every area's
+ * band (±0.06° lon) stays clear of that range. Each test uses its own areas.
+ */
+type Area = readonly [lon: number, lat: number]
+const AREAS = {
+	tapiola: [24.805, 60.175],
+	myyrmaki: [24.853, 60.262],
+	tikkurila: [25.044, 60.293],
+	vuosaari: [25.145, 60.21],
+	matinkyla: [24.739, 60.16],
+	leppavaara: [24.813, 60.219],
+	espoonkeskus: [24.656, 60.205],
+} as const satisfies Record<string, Area>
+
+/** Camera height for those moves, below the 3000 m building-load ceiling. */
+const AREA_VIEW_HEIGHT_M = 1500
+
+/**
+ * The viewport loader's building tiles in the Capital Region view
+ * (urlStore.hsyGridBuildings).
+ */
+const BUILDING_TILES = '**/pygeoapi/collections/hsy_buildings_optimized/**'
+
+/**
+ * True for a building-tile request whose bbox centre lies in the ground a
+ * viewFrom(area) camera sees: the camera looks north, so the band runs from just
+ * south of the area to about 6 km north of it. At a height with no building
+ * loads, tiles outside the areas alone passed both tests, so they are not counted.
+ */
+function tileIn(url: string, areas: readonly Area[]): boolean {
+	const parsed = new URL(url)
+	if (!parsed.pathname.startsWith('/pygeoapi/collections/hsy_buildings_optimized/')) return false
+	const bbox = parsed.searchParams.get('bbox')?.split(',').map(Number)
+	if (bbox?.length !== 4 || bbox.some(Number.isNaN)) return false
+	const lon = (bbox[0] + bbox[2]) / 2
+	const lat = (bbox[1] + bbox[3]) / 2
+	return areas.some(
+		([areaLon, areaLat]) =>
+			Math.abs(lon - areaLon) <= 0.06 && lat >= areaLat - 0.01 && lat <= areaLat + 0.06
+	)
+}
 
 /** Polls `predicate` every 100 ms until it holds or `timeoutMs` passes. The caller asserts. */
 async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<void> {
@@ -136,6 +188,9 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 	let baselineContexts = 0
 
 	beforeAll(async () => {
+		// The suite's /pygeoapi data comes from the mock server (mockNetwork.ts).
+		await assertMockApiReady()
+
 		// PERF_TEST_CHROMIUM_ARGS sets the renderer. The CI job passes the software
 		// (SwiftShader) flags playwright.config.ts uses; `just test-performance 1`
 		// passes the same flags locally. Unset → the local GPU.
@@ -143,10 +198,15 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 		// (a probe read 793000000 bytes), so the memory test measured 0 MB growth
 		// whatever the app did (#1039). --expose-gc lets that test read retained
 		// memory after a full collection.
+		// --host-resolver-rules: a second stop behind the mocks (mockNetwork.ts).
+		// No outside host resolves, so a request that escapes routing fails rather
+		// than reaching a live service. Node-side fetches (the mock API) are not
+		// affected.
 		browser = await chromium.launch({
 			args: [
 				'--enable-precise-memory-info',
 				'--js-flags=--expose-gc',
+				'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
 				...(process.env.PERF_TEST_CHROMIUM_ARGS ?? '').split(/\s+/).filter(Boolean),
 			],
 		})
@@ -167,7 +227,8 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 					`Original error: ${error.message}`
 			)
 		} finally {
-			await closeTrackedPages('server check', false)
+			const unmocked = await closeTrackedPages('server check', false)
+			expect(unmocked, 'requests that would have left the runner').toEqual([])
 		}
 		baselineContexts = browser.contexts().length
 	}, 60000)
@@ -175,7 +236,10 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 	// Close every page the test opened, including when it timed out: a leaked page
 	// keeps rendering and fetching tiles through the tests after it (#961).
 	afterEach(async (ctx) => {
-		await closeTrackedPages(ctx.task.name, ctx.task.result?.state === 'fail')
+		const unmocked = await closeTrackedPages(ctx.task.name, ctx.task.result?.state === 'fail')
+		// A request no mock answered was aborted. Mock it in mockNetwork.ts rather
+		// than let the suite depend on a live service again (#1079).
+		expect(unmocked, 'requests that would have left the runner').toEqual([])
 		expect(browser.contexts(), 'a test left a browser context open').toHaveLength(baselineContexts)
 	}, 60000)
 
@@ -549,10 +613,12 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 		it('should handle slow network conditions', async () => {
 			const page = await openPage(browser)
 
-			// Simulate slow network (3G)
+			// Simulate slow network (3G): 100 ms more on every request, on top of the
+			// mocks' own latency. fallback(), not continue(): continue() would send the
+			// request past the mocks to the network.
 			await page.route('**/*', async (route) => {
-				await new Promise((resolve) => setTimeout(resolve, 100)) // 100ms delay
-				await route.continue()
+				await new Promise((resolve) => setTimeout(resolve, 100))
+				await route.fallback()
 			})
 
 			const startTime = Date.now()
@@ -577,7 +643,10 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 			// requested identically on both loads) and measures reuse via `transferSize`
 			// rather than response status — Playwright reports 200 for a revalidated
 			// (304) resource, so no status-based assertion can work here.
-			const page = await openPage(browser)
+			// Without mocks: routing would turn off the HTTP cache this test measures.
+			// It asserts only same-origin bundle assets, so external answers cannot
+			// change its result.
+			const page = await openPage(browser, { mockNetwork: false })
 
 			// The resource-timing buffer defaults to 250 entries and this page records
 			// well over 500; bundle assets happen to load first today, but a bundle
@@ -661,64 +730,55 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 			const page = await openPage(browser)
 			await gotoReady(page, LOCALHOST_URL, READY_TIMEOUT_MS)
 
-			// The app's data API is the same-origin /pygeoapi proxy (buildings and postal
-			// code data). It makes no /api/ or geoserver requests, so the filter this
-			// test used to have never matched and nothing below was asserted (#1039).
-			// The listener also sees background preloader traffic, so the count proves
-			// the proxy path carries API traffic during the test, not that the clicks
-			// caused it.
-			const apiResponses: any[] = []
-			page.on('response', (response) => {
-				if (new URL(response.url()).pathname.startsWith('/pygeoapi/')) {
-					apiResponses.push({
-						url: response.url(),
-						status: response.status(),
-						timing: Date.now(),
-					})
-				}
+			// The data API is the same-origin /pygeoapi path, answered by the mock
+			// server. Camera moves to unloaded areas make the viewport loader request
+			// building tiles; map clicks mostly cause WMS traffic, so the clicks this
+			// test used to make left it counting startup preloads (#1079). Only
+			// requests for the moved-to areas' tiles are counted.
+			const areas = [AREAS.vuosaari, AREAS.matinkyla, AREAS.leppavaara, AREAS.espoonkeskus]
+			const started = new Set<Request>()
+			const responses: number[] = []
+			let aborted = 0
+			let counting = false
+			page.on('request', (request) => {
+				if (counting && tileIn(request.url(), areas)) started.add(request)
+			})
+			page.on('requestfinished', async (request) => {
+				if (!started.has(request)) return
+				responses.push((await request.response())?.status() ?? 0)
+			})
+			// The loader cancels tile requests the camera has moved away from; those
+			// end here, and they are not failures.
+			page.on('requestfailed', (request) => {
+				if (started.has(request)) aborted++
 			})
 
-			// Trigger multiple API requests by interacting with the map
-			const positions = [
-				{ x: 300, y: 300 },
-				{ x: 400, y: 400 },
-				{ x: 500, y: 300 },
-				{ x: 600, y: 400 },
-			]
-
+			counting = true
 			const startTime = Date.now()
-
-			// Trigger concurrent requests: the clicks go out back to back, each awaited
-			// only until the browser acknowledges it, so the requests they start overlap.
-			// (These clicks used to be fired without await, so the test asserted nothing
-			// about them and their rejections surfaced in later tests, #961.)
-			for (const pos of positions) {
-				await clickMap(page, pos.x, pos.y)
+			// Four moves back to back, so each starts tile requests while the previous
+			// move's are still in flight. The loader keeps three tile requests in
+			// flight and starts the next as one ends, so the count never settles;
+			// the measurement is the time until the first moved-to tile arrives.
+			for (const area of areas) {
+				await viewFrom(page, area[0], area[1], AREA_VIEW_HEIGHT_M)
 			}
+			await waitUntil(() => responses.length > 0, 10000)
+			const totalTime = Date.now() - startTime
 
-			// Wait for API responses or network activity to settle. Use a 3s cap (below
-			// the 10s test timeout) so the .catch() actually fires — the Cesium map
-			// streams tiles continuously and never reaches true 'networkidle'.
-			await page.waitForLoadState('networkidle', { timeout: TEST_TIMEOUTS.WAIT_LONG }).catch(() => {
-				// Continue if network doesn't become idle (expected for ongoing operations)
-			})
-
-			const endTime = Date.now()
-			const totalTime = endTime - startTime
-
-			// Should handle concurrent requests within reasonable time
 			recordThreshold('totalTimeMs', totalTime, 10000)
-			expect(totalTime).toBeLessThan(10000)
-
-			// The clicks must have produced API traffic, and most of it must succeed
-			const successfulResponses = apiResponses.filter((r) => r.status < 400)
+			const failedResponses = responses.filter((status) => status === 0 || status >= 400)
 			recordMetric(ctx.task.name, {
-				apiResponses: apiResponses.length,
-				successful: successfulResponses.length,
+				apiRequests: started.size,
+				responses: responses.length,
+				aborted,
+				failedResponses: failedResponses.length,
 			})
-			expect(apiResponses.length, 'no /pygeoapi/ responses during the test').toBeGreaterThan(0)
-			expect(successfulResponses.length / apiResponses.length).toBeGreaterThan(0.8)
-			// Per-test timeout: page readiness plus the 10s interaction budget asserted above.
+			expect(started.size, 'no building-tile request after the camera moves').toBeGreaterThan(0)
+			// The mock answers every request, so any error response is the app's doing.
+			expect(failedResponses, 'error responses from /pygeoapi/').toEqual([])
+			expect(responses.length, 'no building-tile request completed').toBeGreaterThan(0)
+			expect(totalTime).toBeLessThan(10000)
+			// Per-test timeout: page readiness plus the 10s budget asserted above.
 		}, 60000)
 	})
 
@@ -796,38 +856,36 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 			const page = await openPage(browser)
 			await gotoReady(page, LOCALHOST_URL, READY_TIMEOUT_MS)
 
-			// Simulate a failing data API. The app's data requests go to the same-origin
-			// /pygeoapi proxy; it makes no /api/ requests, so the route this test used
-			// to register never fired (#1039). The counters prove the handler and proxy
-			// path fired; background preloader requests can satisfy them as well as the
-			// clicks can.
+			// Fail the building tiles at the route. Each phase moves the camera to an
+			// area not loaded yet, so the viewport loader requests tiles in every
+			// phase; the clicks this test used to make did not reliably cause
+			// /pygeoapi traffic (#1079). fallback() hands a request on to the mocks.
 			let networkDown = false
-			const handled = { aborted: 0, continued: 0 }
+			const handled = { aborted: 0, passed: 0 }
 
-			await page.route('**/pygeoapi/**', async (route) => {
+			// Only tiles of the areas this test moves to are counted.
+			const areas = [AREAS.tapiola, AREAS.myyrmaki, AREAS.tikkurila]
+			await page.route(BUILDING_TILES, async (route) => {
+				const counted = tileIn(route.request().url(), areas)
 				if (networkDown) {
-					handled.aborted++
+					if (counted) handled.aborted++
 					await route.abort('failed')
 				} else {
-					handled.continued++
-					await route.continue()
+					if (counted) handled.passed++
+					await route.fallback()
 				}
 			})
 
-			// Normal interaction first
-			await clickMap(page, 400, 300)
-			await page
-				.waitForLoadState('networkidle', { timeout: TEST_TIMEOUTS.WAIT_LONG })
-				.catch(() => {})
+			// Normal operation first
+			await viewFrom(page, AREAS.tapiola[0], AREAS.tapiola[1], AREA_VIEW_HEIGHT_M)
+			await waitUntil(() => handled.passed > 0, ROUTE_WAIT_MS)
+			expect(handled.passed, 'no building-tile request before the failure').toBeGreaterThan(0)
 
-			// Enable network failure
+			// Network failure: a move to a new area, and its requests fail
 			networkDown = true
-
-			// Try interaction during network failure, and wait until a request has
-			// actually been failed
-			await clickMap(page, 500, 300)
+			await viewFrom(page, AREAS.myyrmaki[0], AREAS.myyrmaki[1], AREA_VIEW_HEIGHT_M)
 			await waitUntil(() => handled.aborted > 0, ROUTE_WAIT_MS)
-			expect(handled.aborted, 'no /pygeoapi/ request was failed').toBeGreaterThan(0)
+			expect(handled.aborted, 'no building-tile request was failed').toBeGreaterThan(0)
 			// Wait for the application to handle the network error and take a new task
 			await probeResponsiveness(page)
 
@@ -835,23 +893,20 @@ describe('Performance and Load Tests', { tags: ['@performance', '@integration'] 
 			// Vitest's expect has no Playwright toBeVisible matcher; use isVisible()
 			expect(await page.locator(MAP_CANVAS).isVisible()).toBe(true)
 
-			// Restore network
+			// Restore the network. Requests for the next area, or retries of the failed
+			// tiles, must go through again.
 			networkDown = false
-			const continuedBeforeRestore = handled.continued
-
-			// Should recover: requests go through again
-			await clickMap(page, 300, 400)
-			await waitUntil(() => handled.continued > continuedBeforeRestore, ROUTE_WAIT_MS)
+			const passedBeforeRestore = handled.passed
+			await viewFrom(page, AREAS.tikkurila[0], AREAS.tikkurila[1], AREA_VIEW_HEIGHT_M)
+			await waitUntil(() => handled.passed > passedBeforeRestore, ROUTE_WAIT_MS)
 			expect(
-				handled.continued,
-				'no /pygeoapi/ request went through after the network was restored'
-			).toBeGreaterThan(continuedBeforeRestore)
+				handled.passed,
+				'no building-tile request went through after the network was restored'
+			).toBeGreaterThan(passedBeforeRestore)
 
 			recordMetric(ctx.task.name, { ...handled })
-			// Vitest's expect has no Playwright toBeVisible matcher; use isVisible()
 			expect(await page.locator(MAP_CANVAS).isVisible()).toBe(true)
-			// Per-test timeout: page readiness, one 3s networkidle wait, two route waits
-			// and the clicks.
+			// Per-test timeout: page readiness and three route waits.
 		}, 90000)
 	})
 })
