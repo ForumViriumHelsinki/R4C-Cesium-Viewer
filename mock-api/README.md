@@ -80,6 +80,19 @@ MOCK_DENSITY=100 just mock-generate
 rm -rf mock-api/fixtures && just mock-generate
 ```
 
+## Seed
+
+The generator draws every random value from a seeded PRNG, so the same
+`--density` and `--seed` give the same fixtures on every run. The default seed
+is 1. The performance suite depends on this: it measures the app against these
+fixtures (`tests/performance/mockNetwork.ts`).
+
+```bash
+bun run generate --seed 7   # another fixed dataset
+```
+
+Fixtures generated before seeding differ from CI's: `rm -rf fixtures && bun run generate`.
+
 ## Supported Collections
 
 | Collection                 | Query Parameters                |

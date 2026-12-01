@@ -22,6 +22,7 @@
  * bun run generate                    # Default: 50 buildings per postal code
  * bun run generate --density 100      # 100 buildings per postal code
  * bun run generate --postal-codes 10  # Only generate for 10 postal codes
+ * bun run generate --seed 7           # Another fixed dataset (default seed: 1)
  * ```
  */
 
@@ -80,6 +81,31 @@ const FIXTURES_DIR = join(import.meta.dir, 'fixtures')
 const args = process.argv.slice(2)
 const densityIdx = args.indexOf('--density')
 const postalCodesIdx = args.indexOf('--postal-codes')
+const seedIdx = args.indexOf('--seed')
+
+/**
+ * Seed for the generator. A fixed seed gives the same fixtures on every run, so
+ * the performance suite measures the app against the same data each time.
+ */
+const SEED = seedIdx !== -1 ? Number(args[seedIdx + 1]) : 1
+if (!Number.isInteger(SEED)) {
+	throw new Error(`--seed must be an integer, got ${args[seedIdx + 1]}`)
+}
+
+/** mulberry32: a small seeded PRNG returning floats in [0, 1). */
+function mulberry32(seed: number): () => number {
+	let state = seed >>> 0
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0
+		let t = state
+		t = Math.imul(t ^ (t >>> 15), t | 1)
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	}
+}
+
+/** Every random value in the fixtures comes from here, never from Math.random. */
+const random = mulberry32(SEED)
 
 /** Number of buildings to generate per postal code area */
 const BUILDINGS_PER_POSTAL = densityIdx !== -1 ? Number(args[densityIdx + 1]) : 50
@@ -293,7 +319,7 @@ const STREET_NAMES = [
  * @returns {number} Random number between min and max
  */
 function randomInRange(min: number, max: number): number {
-	return Math.random() * (max - min) + min
+	return random() * (max - min) + min
 }
 
 /**
@@ -303,7 +329,7 @@ function randomInRange(min: number, max: number): number {
  * @returns {T} Randomly selected element
  */
 function randomChoice<T>(arr: T[]): T {
-	return arr[Math.floor(Math.random() * arr.length)]
+	return arr[Math.floor(random() * arr.length)]
 }
 
 /**
@@ -313,8 +339,8 @@ function randomChoice<T>(arr: T[]): T {
  * @returns {string} Building ID in VTJ format
  */
 function generateBuildingId(): string {
-	const num = Math.floor(Math.random() * 900000000) + 100000000
-	const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26))
+	const num = Math.floor(random() * 900000000) + 100000000
+	const letter = String.fromCharCode(65 + Math.floor(random() * 26))
 	return `${num}${letter}`
 }
 
@@ -396,7 +422,7 @@ function generatePopulationDistribution(): number[] {
  */
 function generatePolygon(centerLon: number, centerLat: number, size = 0.0003): number[][][] {
 	const halfSize = size / 2
-	const rotation = Math.random() * Math.PI / 4 // Random rotation 0-45 degrees
+	const rotation = random() * Math.PI / 4 // Random rotation 0-45 degrees
 
 	// Define rectangle corners relative to center
 	const corners = [
@@ -471,13 +497,13 @@ function generateBuilding(postalCode: string, center: { lat: number; lon: number
 		id: buildingId,
 		geometry: {
 			type: 'Polygon',
-			coordinates: generatePolygon(lon, lat, 0.0002 + Math.random() * 0.0003),
+			coordinates: generatePolygon(lon, lat, 0.0002 + random() * 0.0003),
 		},
 		properties: {
 			// Core identifiers
 			id: hkiId, // Helsinki ID used for matching with urban heat data
 			vtj_prt: buildingId,
-			ratu: Math.floor(Math.random() * 900000) + 100000, // Building registry ID
+			ratu: Math.floor(random() * 900000) + 100000, // Building registry ID
 
 			// Location
 			postinumero: postalCode,
@@ -549,7 +575,7 @@ function generateHeatExposureArea(postalCode: string, center: { lat: number; lon
 		id: `HE_${postalCode}_${index}`,
 		geometry: {
 			type: 'Polygon',
-			coordinates: generatePolygon(lon, lat, 0.001 + Math.random() * 0.002),
+			coordinates: generatePolygon(lon, lat, 0.001 + random() * 0.002),
 		},
 		properties: {
 			id: `HE_${postalCode}_${index}`,
@@ -578,14 +604,14 @@ function generateTree(postalCode: string, center: { lat: number; lon: number }, 
 	const lat = center.lat + randomInRange(-offset, offset)
 
 	const koodi = randomChoice(TREE_CODES)
-	const height = 5 + Math.random() * 20
+	const height = 5 + random() * 20
 
 	return {
 		type: 'Feature',
 		id: `TREE_${postalCode}_${index}`,
 		geometry: {
 			type: 'Polygon',
-			coordinates: generatePolygon(lon, lat, 0.00005 + Math.random() * 0.0001),
+			coordinates: generatePolygon(lon, lat, 0.00005 + random() * 0.0001),
 		},
 		properties: {
 			id: `TREE_${postalCode}_${index}`,
@@ -671,12 +697,12 @@ function generateUrbanHeatBuilding(postalCode: string, center: { lat: number; lo
 		id: `UHB_${postalCode}_${index}`,
 		geometry: {
 			type: 'Polygon',
-			coordinates: generatePolygon(lon, lat, 0.0002 + Math.random() * 0.0002),
+			coordinates: generatePolygon(lon, lat, 0.0002 + random() * 0.0002),
 		},
 		properties: {
 			id: `UHB_${postalCode}_${index}`,
 			hki_id: hkiId, // Matches building properties.id for heat data association
-			ratu: Math.floor(Math.random() * 900000) + 100000,
+			ratu: Math.floor(random() * 900000) + 100000,
 			postinumero: postalCode,
 			c_kayttark: buildingTypeCode, // Numeric code for SOTE filter
 			i_kerrlkm: floors, // Floor count for Helsinki view
@@ -750,7 +776,7 @@ function generateTreeBuildingDistance(postalCode: string, center: { lat: number;
 			postinumero: postalCode,
 			distance: Math.round(randomInRange(1, 100)),
 			building_id: generateBuildingId(),
-			tree_id: `TREE_${postalCode}_${Math.floor(Math.random() * 100)}`,
+			tree_id: `TREE_${postalCode}_${Math.floor(random() * 100)}`,
 		},
 	}
 }
@@ -775,7 +801,7 @@ function generateOtherNature(postalCode: string, center: { lat: number; lon: num
 			coordinates: generatePolygon(
 				center.lon + randomInRange(-0.008, 0.008),
 				center.lat + randomInRange(-0.008, 0.008),
-				0.0005 + Math.random() * 0.001
+				0.0005 + random() * 0.001
 			),
 		},
 		properties: {
