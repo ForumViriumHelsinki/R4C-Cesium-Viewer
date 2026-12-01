@@ -383,11 +383,20 @@ test-performance swgl="0" filter="":
         exit 1
     fi
     VITE_E2E_TEST=true bun run build
+    # The suite answers /pygeoapi from the mock API (tests/performance/mockNetwork.ts).
+    # Reuse one that already answers; otherwise start it and stop it on exit.
+    MOCK_PID=""
+    if ! curl -fsS --max-time 2 -o /dev/null http://localhost:5050/health 2>/dev/null; then
+        just mock-generate
+        (cd {{MOCK_API_DIR}} && bun run start >/tmp/r4c-perf-mock-api.log 2>&1) &
+        MOCK_PID=$!
+        timeout 30 bash -c 'until curl -fsS -o /dev/null http://localhost:5050/health 2>/dev/null; do sleep 1; done' || { echo "mock API did not start; see /tmp/r4c-perf-mock-api.log" >&2; exit 1; }
+    fi
     # --strictPort: fail rather than move to the next free port, which the
     # health check below would never see.
-    bun run preview -- --port "$port" --strictPort >/tmp/r4c-perf-preview.log 2>&1 &
+    VITE_PYGEOAPI_HOST=localhost:5050 bun run preview -- --port "$port" --strictPort >/tmp/r4c-perf-preview.log 2>&1 &
     PREVIEW_PID=$!
-    trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
+    trap 'kill "$PREVIEW_PID" 2>/dev/null || true; [ -n "$MOCK_PID" ] && pkill -P "$MOCK_PID" 2>/dev/null; [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null || true' EXIT
     until curl -fsS --max-time 2 -o /dev/null "$PERF_BASE_URL/" 2>/dev/null; do
         # A preview that exited (port taken by a listener that is not an HTTP
         # server, or a build/config error) would otherwise loop here forever.

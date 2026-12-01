@@ -469,11 +469,26 @@ jobs:
           name: dist
           path: dist/
 
+      # The suite answers /pygeoapi from the mock API and every other upstream
+      # from route mocks, so an outage at an outside service cannot fail it
+      # (tests/performance/mockNetwork.ts, #1079). The generator's default seed
+      # gives the same fixtures on every run.
+      - name: Start mock API
+        working-directory: mock-api
+        run: |
+          bun install --frozen-lockfile
+          bun run generate --density 50
+          nohup bun run start > ../mock-api.log 2>&1 &
+          timeout 30 bash -c 'until curl -sf -o /dev/null http://localhost:5050/health; do sleep 1; done'
+
       - name: Start frontend server
         uses: ./.github/actions/start-server-with-healthcheck
         id: server
         with:
-          server-command: 'bun run preview'
+          # The browser's /pygeoapi requests never reach this proxy (the suite
+          # fetches them from the mock API itself); pointing it at the mock too
+          # keeps an unrouted request off production.
+          server-command: 'VITE_PYGEOAPI_HOST=localhost:5050 bun run preview'
           server-url: 'http://localhost:4173'
           timeout: '30'
 
@@ -495,7 +510,9 @@ jobs:
         if: always()
         with:
           name: performance-results
-          path: performance-results/
+          path: |
+            performance-results/
+            mock-api.log
           retention-days: 7
 
   security-scan:
