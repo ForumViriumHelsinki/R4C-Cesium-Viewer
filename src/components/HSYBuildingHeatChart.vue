@@ -140,7 +140,10 @@ export default {
 				[
 					// d3 renders a null text as empty, the same as ''.
 					{ name: address ?? '', color: CHART_SERIES_COLORS.focus },
-					{ name: `Average of ${postinumero}`, color: CHART_SERIES_COLORS.baseline },
+					// No area average to name when the postal-code series is missing.
+					...(postalCodeHeat.length > 0
+						? [{ name: `Average of ${postinumero}`, color: CHART_SERIES_COLORS.baseline }]
+						: []),
 				],
 				margin.left + chartWidth.value / 2.5,
 				margin.top - 87
@@ -189,8 +192,11 @@ export default {
 
 		const createPostalCodeTimeseries = (postalcodeHeatTimeseries) => {
 			const dateToTemps = {}
+			// Null before the area loads, undefined when no building in it has heat data
+			// for the date (calculateAverageExposure returns nothing); draw the building alone.
+			const areaSeries = postalcodeHeatTimeseries ?? []
 
-			postalcodeHeatTimeseries.forEach((subArray) => {
+			areaSeries.forEach((subArray) => {
 				subArray.forEach((entry) => {
 					const date = entry.date
 					const temp = entry.avg_temp_c
