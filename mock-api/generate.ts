@@ -257,6 +257,19 @@ const HEATING_TYPES = ['DISTRICT_HEATING', 'ELECTRIC', 'OIL', 'GAS', 'GEOTHERMAL
  */
 const BUILDING_MATERIALS = ['Betoni', 'Tiili', 'Puu', 'Teräs', 'Kivi', 'Lasi'] // Concrete, Brick, Wood, Steel, Stone, Glass
 
+/** Facade materials (julkisivu_s) */
+const FACADE_MATERIALS = ['Betoni', 'Tiili', 'Puu', 'Metalli', 'Rappaus']
+
+/** Heating fuels (lammitysaine_s) */
+const HEATING_FUELS = ['Kaukolämpö', 'Sähkö', 'Öljy', 'Kaasu', 'Maalämpö']
+
+/** Roof types and colours (roof_type, roof_*_color) */
+const ROOF_TYPES = ['flat', 'gabled', 'hipped']
+const ROOF_COLORS = ['dimgray', 'slategray', 'darkred', 'silver']
+
+/** Value the live collection serves for a numeric attribute the source register leaves unset */
+const NO_VALUE = 999999999
+
 // ============================================================================
 // Heat Data Constants
 // ============================================================================
@@ -379,36 +392,6 @@ function generateHeatTimeseries(baseHeatExposure: number): HeatTimeseriesEntry[]
 }
 
 /**
- * Generate population age distribution for a building
- *
- * Creates normalized fractions (summing to 1.0) representing the proportion
- * of building residents in each age group. Used by BuildingGridChart.vue
- * to display demographic bar charts.
- *
- * Age groups: 0-9, 10-19, 20-29, 30-39, 40-49, 50-59, 60-69, 70-79, 80+
- *
- * @returns {number[]} Array of 9 fractions (one per age group), normalized to sum to 1.0
- * @see ../docs/data/BUILDING_PROPERTIES.md#population-distribution
- */
-function generatePopulationDistribution(): number[] {
-	// Generate random percentages with realistic ranges per age group
-	const raw = [
-		randomInRange(0.05, 0.15), // 0-9:   Children
-		randomInRange(0.08, 0.15), // 10-19: Adolescents
-		randomInRange(0.10, 0.20), // 20-29: Young adults (often largest group)
-		randomInRange(0.10, 0.18), // 30-39: Adults
-		randomInRange(0.08, 0.15), // 40-49: Middle-aged
-		randomInRange(0.08, 0.15), // 50-59: Middle-aged
-		randomInRange(0.06, 0.12), // 60-69: Pre-retirement
-		randomInRange(0.04, 0.10), // 70-79: Elderly
-		randomInRange(0.02, 0.08), // 80+:   Elderly (smallest group)
-	]
-	// Normalize to ensure sum equals 1.0
-	const total = raw.reduce((a, b) => a + b, 0)
-	return raw.map((v) => v / total)
-}
-
-/**
  * Generate a GeoJSON Polygon geometry for a building footprint
  *
  * Creates a rectangular polygon with random rotation (0-45°) centered
@@ -448,26 +431,24 @@ function generatePolygon(centerLon: number, centerLat: number, size = 0.0003): n
 // ============================================================================
 
 /**
- * Generate a complete building feature with all properties
+ * Generate a building feature for `hsy_buildings_optimized`
  *
- * Creates a GeoJSON Feature representing a building with comprehensive
- * properties for both Capital Region and Helsinki views. Includes:
- * - Identifiers (vtj_prt, ratu, hki_id)
- * - Location (postal code, municipality)
- * - Building type (string and numeric code)
- * - Physical characteristics (floors, height, area, material)
- * - Construction date (for age filtering)
- * - Heat exposure data (direct value and timeseries)
- * - Address (street name and number)
- * - Population distribution (9 age groups)
+ * Emits exactly the properties the live collection serves (its queryables at
+ * pygeoapi.dataportal.fi/collections/hsy_buildings_optimized/queryables), so the
+ * app and the performance suite meet the same shape as in production. Helsinki
+ * view attributes (c_kayttark, i_kerrlkm, measured_height, avgheatexposuretobuilding,
+ * address) are not here: they come from the Helsinki WFS and `urban_heat_building`.
+ * The population age bands (pop_d_*) are derived client-side from the population grid.
+ *
+ * `scripts/upstream-contract.mjs` compares these property names with the live
+ * collection daily.
  *
  * @param {string} postalCode - 5-digit Finnish postal code (e.g., "00100")
  * @param {PostalCodeCenter} center - Center coordinates of the postal code area
- * @param {number} index - Building index within the postal code (used for ID generation)
- * @returns {BuildingFeature} Complete GeoJSON Feature with all building properties
+ * @returns {BuildingFeature} GeoJSON Feature with the live property set
  * @see ../docs/data/BUILDING_PROPERTIES.md
  */
-function generateBuilding(postalCode: string, center: { lat: number; lon: number }, index: number) {
+function generateBuilding(postalCode: string, center: { lat: number; lon: number }) {
 	const offset = 0.008 // ~800m spread around center
 	const lon = center.lon + randomInRange(-offset, offset)
 	const lat = center.lat + randomInRange(-offset, offset)
@@ -476,21 +457,10 @@ function generateBuilding(postalCode: string, center: { lat: number; lon: number
 	const heatExposure = randomInRange(0.2, 0.8)
 	const floors = Math.floor(randomInRange(1, 15))
 	const area = randomInRange(50, 2000)
-	const measuredHeight = floors * 3.2 + randomInRange(-1, 2) // ~3.2m per floor with variation
 	const yearBuilt = Math.floor(randomInRange(1900, 2024))
-	const buildingTypeCode = randomChoice(BUILDING_TYPE_CODES)
-
-	// Helsinki-style ID for matching with urban heat data (HKI_POSTAL_INDEX format)
-	const hkiId = `HKI_${postalCode}_${index}`
-
-	// Population distribution for residential buildings
-	const popDist = generatePopulationDistribution()
-
-	// Generate a completion date (c_valmpvm) - some buildings are new (post-2018)
-	const isNewBuilding = yearBuilt >= 2018
-	const completionDate = isNewBuilding
-		? `${yearBuilt}-${String(Math.floor(randomInRange(1, 12))).padStart(2, '0')}-${String(Math.floor(randomInRange(1, 28))).padStart(2, '0')}`
-		: `${yearBuilt}-06-15`
+	const municipalityCode = postalCode.startsWith('02') ? '049' : postalCode.startsWith('01') ? '092' : '091'
+	const propertyId = `${municipalityCode}${String(Math.floor(randomInRange(0, 1e8))).padStart(8, '0')}`
+	const streetNumber = Math.floor(randomInRange(1, 150))
 
 	return {
 		type: 'Feature',
@@ -500,89 +470,75 @@ function generateBuilding(postalCode: string, center: { lat: number; lon: number
 			coordinates: generatePolygon(lon, lat, 0.0002 + random() * 0.0003),
 		},
 		properties: {
-			// Core identifiers
-			id: hkiId, // Helsinki ID used for matching with urban heat data
+			// Identifiers
 			vtj_prt: buildingId,
-			ratu: Math.floor(random() * 900000) + 100000, // Building registry ID
+			raktun: `${propertyId}${String(Math.floor(randomInRange(0, 1e4))).padStart(4, '0')}`,
+			kiitun: propertyId,
+			kokotun: String(Math.floor(randomInRange(1e9, 1e10))),
 
-			// Location
+			// Location and address
+			kunta: municipalityCode,
 			postinumero: postalCode,
-			posno: postalCode,
-			kunta: postalCode.startsWith('02') ? 'Espoo' : postalCode.startsWith('01') ? 'Vantaa' : 'Helsinki',
+			katu: randomChoice(STREET_NAMES),
+			osno1: streetNumber,
+			oski1: randomChoice(['a', 'b', 'c', null]),
+			osno2: NO_VALUE,
+			oski2: null,
 
-			// Building type - both string and numeric code
-			kayttarks: randomChoice(BUILDING_TYPES), // String type for Capital Region view
-			c_kayttark: buildingTypeCode, // Numeric code for Helsinki view SOTE filter
-
-			// Physical characteristics
-			lammitystapa_s: randomChoice(HEATING_TYPES),
+			// Building type and physical characteristics
+			kayttarks: randomChoice(BUILDING_TYPES),
 			rakennusaine_s: randomChoice(BUILDING_MATERIALS),
-			kerrosten_lkm: floors, // Floor count for Capital Region view
-			i_kerrlkm: floors, // Floor count for Helsinki view
-			measured_height: measuredHeight, // For 3D building height
-			area_m2: Math.round(area),
-			kavu: Math.round(area * floors * 3), // Volume estimate
+			julkisivu_s: randomChoice(FACADE_MATERIALS),
+			lammitystapa_s: randomChoice(HEATING_TYPES),
+			lammitysaine_s: randomChoice(HEATING_FUELS),
+			olotila_s: 'Valmis/käyttöönotettu',
+			kerrosten_lkm: floors,
+			kerala: Math.round(area * floors),
+			korala: NO_VALUE,
+			kohala: NO_VALUE,
+			ashala: NO_VALUE,
+			asuntojen_lkm: NO_VALUE,
+			area_m2: area,
+			kavu: yearBuilt,
+			viemari: 1,
+			vesijohto: 1,
 
-			// Construction date - for building age filter
-			year_of_construction: String(yearBuilt),
-			c_valmpvm: completionDate, // Completion date for hideNewBuildings filter
+			// Source record dates
+			poimintapvm: '20240419',
+			created_at: '2025-02-05',
+			updated_at: '2025-02-13',
 
-			// Heat exposure data
-			avgheatexposure: heatExposure, // Legacy field
-			avg_temp_c: 20 + heatExposure * 15, // Direct temperature for mock tooltip
-			avgheatexposuretobuilding: heatExposure, // Helsinki view heat exposure
-			heat_timeseries: generateHeatTimeseries(heatExposure), // Time series for Capital Region view
-			distancetounder40: Math.floor(randomInRange(50, 2000)), // Distance to cooling area
-
-			// Address fields for tooltip display
-			katunimi_suomi: randomChoice(STREET_NAMES),
-			osoitenumero: String(Math.floor(randomInRange(1, 150))),
-
-			// Population distribution for BuildingGridChart
-			pop_d_0_9: popDist[0],
-			pop_d_10_19: popDist[1],
-			pop_d_20_29: popDist[2],
-			pop_d_30_39: popDist[3],
-			pop_d_40_49: popDist[4],
-			pop_d_50_59: popDist[5],
-			pop_d_60_69: popDist[6],
-			pop_d_70_79: popDist[7],
-			pop_d_over80: popDist[8],
+			// Heat exposure per measurement date, read by the Capital Region view
+			heat_timeseries: generateHeatTimeseries(heatExposure),
 		},
 	}
 }
 
 /**
- * Generate a heat exposure area polygon
+ * Generate the heat exposure feature of one postal code
  *
- * Creates larger polygons representing areas with measured heat exposure.
- * Used for area-based heat visualization overlays.
+ * The live `heatexposure_optimized` collection holds one feature per postal
+ * code: the feature id is the postal code, and the app looks it up by that id
+ * (heatExposureStore). Properties are the three averages the app requests with
+ * `properties=avgheatexposure,hki_avgheatexposure,avgcoldexposure`.
  *
  * @param {string} postalCode - Postal code for the area
  * @param {PostalCodeCenter} center - Center coordinates
- * @param {number} index - Area index
  * @returns {Object} GeoJSON Feature with heat exposure properties
  */
-function generateHeatExposureArea(postalCode: string, center: { lat: number; lon: number }, index: number) {
-	const offset = 0.006
-	const lon = center.lon + randomInRange(-offset, offset)
-	const lat = center.lat + randomInRange(-offset, offset)
-
-	const heatExposure = randomInRange(0.3, 0.9)
-
+function generateHeatExposureArea(postalCode: string, center: { lat: number; lon: number }) {
 	return {
 		type: 'Feature',
-		id: `HE_${postalCode}_${index}`,
+		id: postalCode,
 		geometry: {
-			type: 'Polygon',
-			coordinates: generatePolygon(lon, lat, 0.001 + random() * 0.002),
+			type: 'MultiPolygon',
+			coordinates: [generatePolygon(center.lon, center.lat, 0.01 + random() * 0.01)],
 		},
 		properties: {
-			id: `HE_${postalCode}_${index}`,
 			postinumero: postalCode,
-			heatexposure: heatExposure,
-			temp_c: 20 + heatExposure * 15,
-			date: '2023-07-15',
+			avgheatexposure: randomInRange(0.3, 0.9),
+			avgcoldexposure: null,
+			hki_avgheatexposure: randomInRange(0.3, 0.9),
 		},
 	}
 }
@@ -663,18 +619,13 @@ function generateColdArea(postalCode: string, center: { lat: number; lon: number
 /**
  * Generate an urban heat building for Helsinki view
  *
- * Creates building features specifically for the Helsinki view with
- * heat exposure data. Uses hki_id to match with main building records.
- * Generated at half the density of regular buildings.
- *
- * Key difference from generateBuilding():
- * - Uses hki_id for matching (not id)
- * - No heat_timeseries (Helsinki view uses avgheatexposuretobuilding directly)
- * - No population distribution
+ * Emits the properties of the live `urban_heat_building` collection. The app joins
+ * these with Helsinki WFS buildings on `hki_id` (services/urbanheat.js), so both
+ * ids are integers as live. Generated at half the density of regular buildings.
  *
  * @param {string} postalCode - Postal code
  * @param {PostalCodeCenter} center - Center coordinates
- * @param {number} index - Building index (multiplied by 2 for hki_id matching)
+ * @param {number} index - Building index within the postal code
  * @returns {Object} GeoJSON Feature for Helsinki urban heat view
  */
 function generateUrbanHeatBuilding(postalCode: string, center: { lat: number; lon: number }, index: number) {
@@ -686,32 +637,33 @@ function generateUrbanHeatBuilding(postalCode: string, center: { lat: number; lo
 	const floors = Math.floor(randomInRange(1, 15))
 	const yearBuilt = Math.floor(randomInRange(1950, 2024))
 	const buildingTypeCode = randomChoice(BUILDING_TYPE_CODES)
-
-	// Use same hki_id format as buildings to enable matching
-	// Index is multiplied by 2 to match building indices (since we generate half as many heat buildings)
-	const matchingBuildingIndex = index * 2
-	const hkiId = `HKI_${postalCode}_${matchingBuildingIndex}`
+	const id = Number(postalCode) * 10000 + index
+	const distanceToCoolArea = Math.floor(randomInRange(50, 2000))
 
 	return {
 		type: 'Feature',
-		id: `UHB_${postalCode}_${index}`,
+		id,
 		geometry: {
 			type: 'Polygon',
 			coordinates: generatePolygon(lon, lat, 0.0002 + random() * 0.0002),
 		},
 		properties: {
-			id: `UHB_${postalCode}_${index}`,
-			hki_id: hkiId, // Matches building properties.id for heat data association
+			id,
+			hki_id: 1000000 + id,
 			ratu: Math.floor(random() * 900000) + 100000,
 			postinumero: postalCode,
-			c_kayttark: buildingTypeCode, // Numeric code for SOTE filter
-			i_kerrlkm: floors, // Floor count for Helsinki view
+			c_kayttark: String(buildingTypeCode), // Statistics Finland code, for the SOTE filter
 			katunimi_suomi: randomChoice(STREET_NAMES),
+			katunimi_ruotsi: randomChoice(STREET_NAMES),
 			osoitenumero: String(Math.floor(randomInRange(1, 150))),
 			year_of_construction: String(yearBuilt),
 			measured_height: floors * 3.2 + randomInRange(-1, 2),
+			roof_type: randomChoice(ROOF_TYPES),
+			roof_median_color: randomChoice(ROOF_COLORS),
+			roof_mode_color: randomChoice(ROOF_COLORS),
 			avgheatexposuretobuilding: heatExposure,
-			distancetounder40: Math.floor(randomInRange(50, 2000)),
+			distancetounder40: distanceToCoolArea,
+			locationunder40: `${(lat + randomInRange(-0.01, 0.01)).toFixed(6)}, ${(lon + randomInRange(-0.01, 0.01)).toFixed(6)}`,
 			area_m2: Math.round(randomInRange(50, 2000)),
 		},
 	}
@@ -868,7 +820,7 @@ function generate() {
 	const buildings: ReturnType<typeof generateBuilding>[] = []
 	for (const [code, center] of postalCodes) {
 		for (let i = 0; i < BUILDINGS_PER_POSTAL; i++) {
-			buildings.push(generateBuilding(code, center, i))
+			buildings.push(generateBuilding(code, center))
 		}
 	}
 	writeFileSync(
@@ -878,18 +830,16 @@ function generate() {
 	console.log(`    Created ${buildings.length} buildings`)
 
 	// Heat exposure
-	console.log('  Generating heat exposure areas...')
+	console.log('  Generating heat exposure per postal code...')
 	const heatAreas: ReturnType<typeof generateHeatExposureArea>[] = []
 	for (const [code, center] of postalCodes) {
-		for (let i = 0; i < Math.ceil(BUILDINGS_PER_POSTAL / 5); i++) {
-			heatAreas.push(generateHeatExposureArea(code, center, i))
-		}
+		heatAreas.push(generateHeatExposureArea(code, center))
 	}
 	writeFileSync(
 		join(FIXTURES_DIR, 'heatexposure.json'),
 		JSON.stringify({ type: 'FeatureCollection', features: heatAreas }, null, 2)
 	)
-	console.log(`    Created ${heatAreas.length} heat exposure areas`)
+	console.log(`    Created ${heatAreas.length} heat exposure features`)
 
 	// Trees
 	console.log('  Generating trees...')

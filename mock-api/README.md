@@ -131,6 +131,19 @@ curl "http://localhost:5050/collections/tree/items?postinumero=00100&koodi=T510"
 curl "http://localhost:5050/collections/hsy_buildings_optimized/items?bbox=24.9,60.16,25.0,60.18"
 ```
 
+## Property Names Follow the Live Collections
+
+Each fixture carries the property names of its live collection, no more and no
+fewer. `scripts/upstream-contract.mjs` compares them daily against
+pygeoapi.dataportal.fi and fails on a mock-only property, so a field the live
+service lacks cannot creep into the generator. When it fails, change the
+generator rather than listing the property in `KNOWN_DRIFT`.
+
+Helsinki view building attributes (`c_kayttark`, `measured_height`,
+`avgheatexposuretobuilding`, address) belong to `urban_heat_building`, not to
+`hsy_buildings_optimized`. The mock has no Helsinki WFS, so the Helsinki view
+has no building geometry to join them to.
+
 ## Differences from Real PyGeoAPI
 
 | Aspect          | Mock API              | Real PyGeoAPI              |
