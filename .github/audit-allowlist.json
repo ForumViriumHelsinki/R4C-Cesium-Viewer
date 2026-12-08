@@ -44,6 +44,12 @@
 			"path": "@sentry/vite-plugin > @sentry/bundler-plugin-core > glob@13.0.6",
 			"reason": "Vulnerable range is >=13.0.5 <=14.0.5; no 13.x release is fixed, and @sentry/bundler-plugin-core 5.3.0, the latest, requires glob ^13.0.6. The plugin runs only at build time to upload source maps and is never bundled.",
 			"expires": "2026-12-31"
+		},
+		{
+			"id": "GHSA-c6wh-w8c3-cv3g",
+			"package": "glob",
+			"reason": "Vulnerable range is <=14.0.5; fixed only in glob 14.0.6+, a major version neither dependent accepts (@sentry/bundler-plugin-core ^13.0.6, js-beautify ^10.4.2). Same dependents as GHSA-3g3m-2fjr-6pw4: both run only at build or test time, never in the app.",
+			"expires": "2026-12-31"
 		}
 	]
 }
