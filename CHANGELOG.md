@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.3](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.2...r4c-cesium-viewer-v1.61.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** clear the Security Scan audit gate on main ([#1265](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1265)) ([42e93fb](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/42e93fb86de62e26e9603f40b7d4cd57ba579f0f))
+
 ## [1.61.2](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.1...r4c-cesium-viewer-v1.61.2) (2026-12-01)
 
 
