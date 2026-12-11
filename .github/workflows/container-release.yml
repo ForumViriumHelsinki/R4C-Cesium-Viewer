@@ -20,7 +20,7 @@ jobs:
 
   release:
     needs: setup
-    uses: ForumViriumHelsinki/.github/.github/workflows/reusable-container-release.yml@e9172968ce4f2e43c8b8ff66dab4be8f62e690cf # main
+    uses: ForumViriumHelsinki/.github/.github/workflows/reusable-container-release.yml@b5105a83d9863626b6d9c47b5979b2f33a969730 # main
     with:
       image-name: ${{ needs.setup.outputs.image-name }}
       tag-prefix: 'r4c-cesium-viewer-v'
