@@ -1,4 +1,4 @@
-FROM amacneil/dbmate:2.38.2
+FROM amacneil/dbmate:2.39.0
 
 # Copy migrations into the image
 COPY migrations/ /migrations/
