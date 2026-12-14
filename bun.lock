@@ -67,7 +67,7 @@
     "minimatch": "^11.0.10",
     "picomatch": "^4.0.7",
     "postcss": "^8.5.23",
-    "protobufjs": "^8.6.6",
+    "protobufjs": "^8.8.0",
     "rollup": "^4.59.0",
     "smol-toml": "^1.9.1",
     "source-map-js": "^1.2.2",
