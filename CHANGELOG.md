@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.61.4](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.3...r4c-cesium-viewer-v1.61.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** raise protobufjs override floor to 8.8.0 ([#1271](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1271)) ([ce425ea](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/ce425eab50f5376a06b565f43cc793be7b8c036c))
+
 ## [1.61.3](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.2...r4c-cesium-viewer-v1.61.3) (2026-12-08)
 
 
