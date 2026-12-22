@@ -34,7 +34,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5 # Pinned for reproducible builds
+          bun-version: 1.5.0 # Pinned for reproducible builds
 
       # The pygeoapi checks compare each live collection with the mock API's
       # answer to the same query.
