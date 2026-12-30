@@ -4,7 +4,7 @@
 			"id": "GHSA-qxr8-q827-836c",
 			"package": "glob",
 			"path": "@sentry/vite-plugin > @sentry/bundler-plugin-core > glob@13.0.7; @vue/test-utils > js-beautify > glob@13.0.7",
-			"reason": "Re-checked 2026-12-30: vulnerable range is >=13.0.5 <=14.0.5 and no 13.x release is fixed. js-beautify 2.0.3, the latest, requires glob ^13.0.6, so glob 14.0.6+ is not reachable. @sentry/vite-plugin 5.x requires ^13 too; its 11.x line takes glob ^14.0.6, but moving to it would not clear the js-beautify path. Both run only at build or test time with patterns from this repo, never in the app.",
+			"reason": "Re-checked 2026-12-30: vulnerable range is >=13.0.5 <=14.0.5 and no 13.x release is fixed. js-beautify 2.0.3, the latest, requires glob ^13.0.6, so glob 14.0.6+ is not reachable within the declared ranges; an override would force a major that neither dependent accepts. @sentry/vite-plugin 5.x requires ^13 too; 11.22.0 and later take glob ^14.0.6, but moving to it would not clear the js-beautify path. Both run only at build or test time with patterns from this repo, never in the app.",
 			"expires": "2027-03-31"
 		}
 	]
