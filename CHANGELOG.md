@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.61.5](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.4...r4c-cesium-viewer-v1.61.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **a11y:** fix user menu targets and the failing accessibility shards ([#1280](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1280)) ([f7ff675](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/f7ff675e6485de0467de077292d97c172f89d4fd))
+* **deps:** clear the audit gate and re-check its allowlist ([#1279](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1279)) ([1c8af47](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/commit/1c8af471f9da556a2cfc78edfa514286d0d933dc)), closes [#1262](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1262) [#1034](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/issues/1034)
+
 ## [1.61.4](https://github.com/ForumViriumHelsinki/R4C-Cesium-Viewer/compare/r4c-cesium-viewer-v1.61.3...r4c-cesium-viewer-v1.61.4) (2026-12-15)
 
 
