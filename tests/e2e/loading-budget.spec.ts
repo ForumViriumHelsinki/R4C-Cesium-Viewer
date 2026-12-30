@@ -36,6 +36,9 @@ async function openViewer(page: Page): Promise<void> {
 	})
 }
 
+// The start view test waits for every tile, which the frame cap delays past its timeout.
+test.use({ softwareFrameCap: false })
+
 test.describe('Load-time budgets', { tag: ['@e2e', '@performance'] }, () => {
 	test('Cesium loads as its own chunk, outside the entry bundle', async ({ page }, testInfo) => {
 		const responses: Response[] = []

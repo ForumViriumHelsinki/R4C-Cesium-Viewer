@@ -64,7 +64,7 @@
 						<v-icon>mdi-account-circle</v-icon>
 					</v-btn>
 				</template>
-				<v-list density="compact">
+				<v-list>
 					<v-list-item
 						v-if="currentLevel !== 'start'"
 						prepend-icon="mdi-home"
@@ -401,8 +401,15 @@ onBeforeUnmount(async () => {
 	outline-offset: 2px;
 }
 
+/* Drawn inside the item: the menu clips anything outside it */
+.v-list-item--link:focus-visible {
+	outline: 2px solid rgb(var(--v-theme-primary));
+	outline-offset: -2px;
+}
+
 /* Touch optimization */
 .v-btn,
+.v-list-item--link,
 .v-slider,
 .v-checkbox,
 .v-switch,

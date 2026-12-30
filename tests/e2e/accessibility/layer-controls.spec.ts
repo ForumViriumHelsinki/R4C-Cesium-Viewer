@@ -193,20 +193,24 @@ cesiumDescribe('Layer Controls Accessibility', () => {
 		)
 
 		cesiumTest('should show vegetation controls only in Helsinki view', async ({ cesiumPage }) => {
+			// By role and exact name: the text also occurs in the NDVI label and in tooltips
+			const vegetation = cesiumPage.getByRole('checkbox', { name: 'Vegetation', exact: true })
+			const otherNature = cesiumPage.getByRole('checkbox', { name: 'Other Nature', exact: true })
+
 			// In default Capital Region view, vegetation controls should not be visible
 			await helpers.navigateToView('capitalRegionView')
-			await expect(cesiumPage.getByText('Vegetation')).not.toBeVisible()
-			await expect(cesiumPage.getByText('Other Nature')).not.toBeVisible()
+			await expect(vegetation).not.toBeVisible()
+			await expect(otherNature).not.toBeVisible()
 
 			// In Grid view, vegetation controls should not be visible
 			await helpers.navigateToView('gridView')
-			await expect(cesiumPage.getByText('Vegetation')).not.toBeVisible()
-			await expect(cesiumPage.getByText('Other Nature')).not.toBeVisible()
+			await expect(vegetation).not.toBeVisible()
+			await expect(otherNature).not.toBeVisible()
 
-			// Note: Testing Helsinki view would require:
-			// 1. Setting helsinkiView store state to true
-			// 2. Or navigating to Helsinki-specific data
-			// For now we verify the conditional structure exists
+			// In Helsinki view both controls are shown
+			await cesiumPage.evaluate(() => (window as any).toggleStore.setHelsinkiView(true))
+			await expect(vegetation).toBeVisible()
+			await expect(otherNature).toBeVisible()
 		})
 
 		cesiumTest(
