@@ -196,16 +196,6 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 			const views = ['capitalRegionView', 'gridView']
 
 			for (const view of views) {
-				// Reset to start
-				const resetButton = cesiumPage
-					.getByRole('button')
-					.filter({ has: cesiumPage.locator('.mdi-refresh') })
-				await resetButton.click()
-				// Wait for reset to complete
-				await cesiumPage
-					.waitForLoadState('networkidle', { timeout: TEST_TIMEOUTS.ELEMENT_STANDARD })
-					.catch(() => {})
-
 				// Switch to view
 				await helpers.navigateToView(view as 'capitalRegionView' | 'gridView')
 
@@ -227,6 +217,9 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 
 				// Timeline should be visible in both cases
 				await helpers.verifyTimelineVisibility('postalCode')
+
+				// Start the next view from the start level
+				await helpers.resetToStart()
 			}
 		})
 	})
@@ -398,7 +391,10 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 
 			// Should still be at postal code level
 			await helpers.verifyTimelineVisibility('postalCode')
+			// Building Analysis is listed in the Analysis tab, the view toggle in Layers
+			await cesiumPage.getByRole('tab', { name: 'Analysis' }).click()
 			await expect(cesiumPage.getByText('Building Analysis')).toBeVisible()
+			await cesiumPage.getByRole('tab', { name: 'Layers' }).click()
 
 			// Switch back
 			await helpers.navigateToView('capitalRegionView')
@@ -459,7 +455,7 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 			'should enable trees layer only with postal code selection',
 			async ({ cesiumPage }) => {
 				// At start level, trees toggle should not be visible
-				await expect(cesiumPage.getByText('Trees')).not.toBeVisible()
+				await expect(cesiumPage.getByText('Trees', { exact: true })).not.toBeVisible()
 
 				// Navigate to postal code level
 				await helpers.drillToLevel('postalCode')
@@ -478,11 +474,11 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 				})
 
 				if (currentView === 'capitalRegion') {
-					await expect(cesiumPage.getByText('Trees')).toBeVisible()
+					await expect(cesiumPage.getByText('Trees', { exact: true })).toBeVisible()
 
 					// Test trees toggle functionality
 					const treesToggle = cesiumPage
-						.getByText('Trees')
+						.getByText('Trees', { exact: true })
 						.locator('..')
 						.locator('input[type="checkbox"]')
 					await helpers.checkWithRetry(treesToggle, { elementName: 'Trees' })
@@ -546,13 +542,18 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 		cesiumTest('should handle invalid navigation attempts gracefully', async ({ cesiumPage }) => {
 			// Try to navigate to non-existent areas
 			const cesiumContainer = cesiumPage.locator('#cesiumContainer')
+			await helpers.closeTemporaryDrawer()
 
-			// Click on various map areas that might not have data
-			const clickPositions = [
-				{ x: 100, y: 100 },
-				{ x: 800, y: 200 },
-				{ x: 200, y: 600 },
-			]
+			// Click on various map areas that might not have data, in the part of the
+			// map the control panel leaves free
+			const map = (await cesiumContainer.boundingBox())!
+			const panel = (await cesiumPage.locator('.control-panel').boundingBox())!
+			const left = Math.max(0, panel.x + panel.width - map.x)
+			const at = (x: number, y: number) => ({
+				x: left + (map.width - left) * x,
+				y: map.height * y,
+			})
+			const clickPositions = [at(0.5, 0.15), at(0.8, 0.3), at(0.5, 0.8)]
 
 			for (const position of clickPositions) {
 				await cesiumContainer.click({ position })
@@ -569,12 +570,13 @@ cesiumDescribe('Navigation Levels Accessibility', () => {
 				const errorCount = await errorElements.count()
 				expect(errorCount).toBe(0)
 
-				// Navigation should remain functional
-				const resetButton = cesiumPage
-					.getByRole('button')
-					.filter({ has: cesiumPage.locator('.mdi-refresh') })
-				await expect(resetButton).toBeVisible()
+				await expect(cesiumPage.getByRole('button', { name: 'User menu' })).toBeVisible()
 			}
+
+			// Navigation should remain functional
+			await helpers.drillToLevel('postalCode')
+			await helpers.verifyTimelineVisibility('postalCode')
+			await helpers.resetToStart()
 		})
 
 		cesiumTest(

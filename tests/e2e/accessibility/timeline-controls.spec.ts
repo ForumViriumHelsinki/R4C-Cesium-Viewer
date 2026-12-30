@@ -174,10 +174,9 @@ cesiumDescribe('Timeline Controls Accessibility', () => {
 				await cesiumPage.waitForTimeout(TEST_TIMEOUTS.WAIT_MEDIUM)
 
 				// Timeline should remain functional
-				await expect(cesiumPage.locator('#heatTimeseriesContainer')).toBeVisible()
-
-				const slider = cesiumPage.locator('.timeline-slider input')
-				await expect(slider).toBeVisible()
+				const timeline = cesiumPage.locator('.timeline-compact')
+				await expect(timeline).toBeVisible()
+				await expect(timeline.getByRole('slider')).toBeVisible()
 			}
 		})
 	})
