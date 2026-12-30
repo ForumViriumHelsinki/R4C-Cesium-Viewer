@@ -1,55 +1,11 @@
 {
 	"advisories": [
 		{
-			"id": "GHSA-5p2g-fcmc-qvqq",
-			"package": "image-size",
-			"path": "@deck.gl/geo-layers > @loaders.gl/3d-tiles > @loaders.gl/gltf > @loaders.gl/textures > texture-compressor > image-size@0.7.5",
-			"reason": "Fixed only in image-size 2.0.3, a major version texture-compressor (^0.7.4) does not accept. texture-compressor is a CLI that @loaders.gl/textures runs through npx from its Node-only encoder; it is never bundled or run by the app or CI.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-hp3w-g68c-fv3c",
-			"package": "sprintf-js",
-			"reason": "Vulnerable range is <=1.1.3 and 1.1.3 is the newest published version, so no fixed release is reachable. Reached only through dev-tool paths (typedoc > markdown-it > argparse; texture-compressor > argparse), never bundled or run by the app.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-vfj7-8cjw-p6xm",
-			"package": "braces",
-			"reason": "Vulnerable range is <=3.0.3 and 3.0.3 is the newest published version, so no fixed release is reachable. Reached only through build/dev-tool paths (chokidar via vite/sass, fast-glob via knip), never bundled or run by the app.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-w3rx-r6r6-pgpr",
-			"package": "image-size",
-			"path": "@deck.gl/geo-layers > @loaders.gl/3d-tiles > @loaders.gl/gltf > @loaders.gl/textures > texture-compressor > image-size@0.7.5",
-			"reason": "Same package and path as GHSA-5p2g-fcmc-qvqq; fixed only in image-size 2.0.3.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-fc5q-39xc-vjpf",
-			"package": "picomatch",
-			"reason": "Vulnerable range is <=4.0.7 and 4.0.7 is the newest published version, so no fixed release is reachable. Reached only through build/dev-tool paths (vite, vitest, unplugin-*, knip, @parcel/watcher), never bundled or run by the app.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-3g3m-2fjr-6pw4",
-			"package": "glob",
-			"reason": "Fixed only in glob 14.0.2+, a major version neither dependent accepts (@sentry/bundler-plugin-core ^13.0.6, js-beautify ^10.4.2). Both run only at build or test time, never in the app.",
-			"expires": "2026-12-31"
-		},
-		{
 			"id": "GHSA-qxr8-q827-836c",
 			"package": "glob",
-			"path": "@sentry/vite-plugin > @sentry/bundler-plugin-core > glob@13.0.6",
-			"reason": "Vulnerable range is >=13.0.5 <=14.0.5; no 13.x release is fixed, and @sentry/bundler-plugin-core 5.3.0, the latest, requires glob ^13.0.6. The plugin runs only at build time to upload source maps and is never bundled.",
-			"expires": "2026-12-31"
-		},
-		{
-			"id": "GHSA-c6wh-w8c3-cv3g",
-			"package": "glob",
-			"reason": "Vulnerable range is <=14.0.5; fixed only in glob 14.0.6+, a major version neither dependent accepts (@sentry/bundler-plugin-core ^13.0.6, js-beautify ^10.4.2). Same dependents as GHSA-3g3m-2fjr-6pw4: both run only at build or test time, never in the app.",
-			"expires": "2026-12-31"
+			"path": "@sentry/vite-plugin > @sentry/bundler-plugin-core > glob@13.0.7; @vue/test-utils > js-beautify > glob@13.0.7",
+			"reason": "Re-checked 2026-12-30: vulnerable range is >=13.0.5 <=14.0.5 and no 13.x release is fixed. js-beautify 2.0.3, the latest, requires glob ^13.0.6, so glob 14.0.6+ is not reachable. @sentry/vite-plugin 5.x requires ^13 too; its 11.x line takes glob ^14.0.6, but moving to it would not clear the js-beautify path. Both run only at build or test time with patterns from this repo, never in the app.",
+			"expires": "2027-03-31"
 		}
 	]
 }
