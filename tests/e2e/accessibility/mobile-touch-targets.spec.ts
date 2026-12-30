@@ -131,7 +131,7 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 			expect(zoomBox!.height).toBeGreaterThanOrEqual(32)
 		})
 
-		cesiumTest('should increase to 36px on mobile for compass buttons', async ({ cesiumPage }) => {
+		cesiumTest('should size compass buttons for the pointer type', async ({ cesiumPage }) => {
 			await cesiumPage.setViewportSize({ width: 600, height: 800 })
 
 			// Wait for camera controls
@@ -139,25 +139,22 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 				timeout: TEST_TIMEOUTS.ELEMENT_STANDARD,
 			})
 
-			// Test compass direction buttons
+			// 28px, raised to 34px on a touch screen (CameraControls.vue)
+			const isTouch = await cesiumPage.evaluate(() => matchMedia('(pointer: coarse)').matches)
+			const minSize = isTouch ? 34 : 28
 			const northButton = cesiumPage.locator('.dir-btn.north')
 			await expect(northButton).toBeVisible()
 			const box = await northButton.boundingBox()
 			expect(box).not.toBeNull()
-			expect(box!.width).toBeGreaterThanOrEqual(36)
-			expect(box!.height).toBeGreaterThanOrEqual(36)
+			expect(box!.width).toBeGreaterThanOrEqual(minSize)
+			expect(box!.height).toBeGreaterThanOrEqual(minSize)
 		})
 
-		cesiumTest('should hide compass on very small screens (<480px)', async ({ cesiumPage }) => {
+		cesiumTest('should keep compass and zoom on small screens (375px)', async ({ cesiumPage }) => {
 			await cesiumPage.setViewportSize({ width: 375, height: 667 })
 
-			// Compass should be hidden on screens < 480px
-			const compass = cesiumPage.locator('.compass-assembly')
-			await expect(compass).not.toBeVisible()
-
-			// Zoom controls should still be visible
-			const zoomControls = cesiumPage.locator('.zoom-controls')
-			await expect(zoomControls).toBeVisible()
+			await expect(cesiumPage.locator('.compass-assembly')).toBeVisible()
+			await expect(cesiumPage.locator('.zoom-controls')).toBeVisible()
 		})
 	})
 

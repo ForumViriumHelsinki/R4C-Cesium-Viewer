@@ -167,37 +167,26 @@ cesiumDescribe('Mobile Responsive Layout @accessibility @mobile', () => {
 			await expect.poll(async () => (await distances())?.left).toBeLessThan(100) // Near left
 		})
 
-		cesiumTest('should be centered bottom on tablets (768px)', async ({ cesiumPage }) => {
-			await cesiumPage.setViewportSize({ width: 768, height: 1024 })
+		// Below `md` the control panel is a temporary drawer over the map, so the
+		// map's left edge is the viewport's.
+		for (const viewport of [
+			{ name: 'tablets (768px)', width: 768, height: 1024 },
+			{ name: 'small mobile (375px)', width: 375, height: 667 },
+		]) {
+			cesiumTest(`should be top-left on ${viewport.name}`, async ({ cesiumPage }) => {
+				await cesiumPage.setViewportSize({ width: viewport.width, height: viewport.height })
 
-			const cameraControls = cesiumPage.locator('.camera-controls-container')
-			await expect(cameraControls).toBeVisible()
+				const cameraControls = cesiumPage.locator('.camera-controls-container')
+				await expect(cameraControls).toBeVisible()
 
-			const box = await cameraControls.boundingBox()
-			expect(box).not.toBeNull()
-
-			// Should be at bottom
-			expect(box!.y).toBeGreaterThan(900)
-
-			// Should be approximately centered horizontally
-			const centerX = box!.x + box!.width / 2
-			const viewportCenterX = 768 / 2
-			expect(Math.abs(centerX - viewportCenterX)).toBeLessThan(100)
-		})
-
-		cesiumTest('should be left-aligned on small mobile (<480px)', async ({ cesiumPage }) => {
-			await cesiumPage.setViewportSize({ width: 375, height: 667 })
-
-			const cameraControls = cesiumPage.locator('.camera-controls-container')
-			await expect(cameraControls).toBeVisible()
-
-			const box = await cameraControls.boundingBox()
-			expect(box).not.toBeNull()
-
-			// Should be at bottom-left
-			expect(box!.y).toBeGreaterThan(500)
-			expect(box!.x).toBeLessThan(100)
-		})
+				// Polled because the offset animates after the viewport change.
+				await expect.poll(async () => (await cameraControls.boundingBox())?.y).toBeLessThan(150)
+				await expect
+					.poll(async () => (await cameraControls.boundingBox())?.x)
+					.toBeGreaterThanOrEqual(0)
+				await expect.poll(async () => (await cameraControls.boundingBox())?.x).toBeLessThan(100)
+			})
+		}
 	})
 
 	cesiumTest.describe('Viewport Meta Tags', () => {
