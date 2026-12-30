@@ -79,7 +79,6 @@ async function removeBlockingOverlays(page: Page): Promise<void> {
  * ```
  */
 export const cesiumTest = base.extend<CesiumFixtures>({
-	softwareFrameCap: true,
 	cesiumPage: async ({ page }, use) => {
 		// In CI, use the mock instead of real Cesium
 		if (process.env.CI) {

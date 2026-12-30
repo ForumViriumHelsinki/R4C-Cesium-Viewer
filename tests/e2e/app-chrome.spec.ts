@@ -9,8 +9,6 @@
 import { expect, test } from '../fixtures/test-fixture'
 import { dismissModalIfPresent, TEST_TIMEOUTS } from '../helpers/test-helpers'
 
-test.use({ softwareFrameCap: true })
-
 test.describe('App chrome', { tag: ['@e2e', '@ui'] }, () => {
 	test.beforeEach(async ({ page }) => {
 		await page.goto('/')

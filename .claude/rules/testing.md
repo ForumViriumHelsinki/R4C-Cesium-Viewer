@@ -126,10 +126,10 @@ On a software renderer, the `softwareFrameCap` option in
 `tests/fixtures/test-fixture.ts` caps Cesium at `LIGHTHOUSE_TARGET_FRAME_RATE`
 (0.5 fps, ADR-011). Uncapped, Cesium draws back to back while tiles stream in, each
 frame blocks the main thread, and clicks hit the 8 s action timeout on a slow runner
-(#1264). It is on in `cesiumTest`; a spec on the plain `test` fixture opts in with
-`test.use({ softwareFrameCap: true })`. Leave it off where a spec waits for
-`globe.tilesLoaded`, which the cap delays past 30 s. To reproduce the timeouts, run
-the spec in the Playwright container with `docker run --cpus=1`.
+(#1264). It is on by default. A spec that has to see `globe.tilesLoaded`, which the
+cap delays past 30 s, opts out with `test.use({ softwareFrameCap: false })`. To
+reproduce the timeouts, run the spec in the Playwright container with
+`docker run --cpus=1`.
 
 The runner has no GPU, so CI never sets it. A local GPU run reported
 `ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)` and

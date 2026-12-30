@@ -30,8 +30,9 @@ export const test = base.extend<{
 	// does (ADR-011). A SwiftShader frame blocks the main thread for ~500 ms on
 	// the CI runner, and Cesium draws back to back while tiles stream in, so
 	// clicks time out on a slow runner (#1264). A GPU stays uncapped. Tiles load
-	// more slowly under the cap, so it is off here and on in cesiumTest.
-	softwareFrameCap: [false, { option: true }],
+	// more slowly under the cap, so a spec that needs `globe.tilesLoaded` opts
+	// out with `test.use({ softwareFrameCap: false })`.
+	softwareFrameCap: [true, { option: true }],
 	renderProfile: [
 		async ({ page, softwareFrameCap }, use) => {
 			if (softwareFrameCap) {
