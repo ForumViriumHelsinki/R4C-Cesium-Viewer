@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures/test-fixture'
 import { TEST_TIMEOUTS } from './helpers/test-helpers'
 
+test.use({ softwareFrameCap: true })
+
 const GRID_DATASOURCE_NAMES = ['250m_grid', 'PopulationGrid']
 
 async function waitForGridEntities(page: Page) {

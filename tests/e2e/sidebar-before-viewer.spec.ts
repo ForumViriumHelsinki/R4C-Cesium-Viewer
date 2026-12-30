@@ -19,6 +19,8 @@ const CESIUM_CHUNK = /\/cesiumSymbols[^/]*\.js/
 
 const PRE_INIT_ERROR = /accessed before initialization|Cannot read properties of null/
 
+test.use({ softwareFrameCap: true })
+
 test.describe('Sidebar before the Cesium viewer exists (#951)', () => {
 	// Desktop layout only. On the Pixel 5 project the post-init clicks are intercepted
 	// by the LoadingIndicator banner that overlays the temporary drawer.
