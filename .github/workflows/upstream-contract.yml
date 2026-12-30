@@ -8,10 +8,10 @@ name: Upstream Contract
 
 on:
   schedule:
-    # 06:17 UTC daily. Production pygeoapi was unavailable around 02:00-05:00
-    # UTC on several nights in late 2026-11; those outages still show here as
-    # `down` if they move into this slot.
-    - cron: '17 6 * * *'
+    # 06:17 UTC on weekdays. Production pygeoapi is scaled to zero outside
+    # Mon-Fri 07:00-20:00 Europe/Helsinki and then answers 503 (infrastructure
+    # repo, argocd/apps/templates/pygeoapi/pygeoapi.yaml).
+    - cron: '17 6 * * 1-5'
   workflow_dispatch:
 
 permissions:
