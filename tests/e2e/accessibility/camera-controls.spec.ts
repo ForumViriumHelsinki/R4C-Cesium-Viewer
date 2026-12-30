@@ -28,7 +28,7 @@
 import { expect } from '@playwright/test'
 import { TIMEOUTS, VIEWPORTS } from '../../config/constants'
 import { cesiumDescribe, cesiumTest } from '../../fixtures/cesium-fixture'
-import { TEST_TIMEOUTS } from '../helpers/test-helpers'
+import AccessibilityTestHelpers, { TEST_TIMEOUTS } from '../helpers/test-helpers'
 
 // The eight directional buttons, in template order. `name` is the on-button glyph,
 // `label` is the accessible name fragment (aria-label = `Face <label>`), `degrees`
@@ -287,18 +287,7 @@ cesiumDescribe('Camera Controls Accessibility', () => {
 		// it the way a user does, by clicking the scrim beside it. No-op on desktop,
 		// where the drawer is permanent and the controls are offset past it.
 		cesiumTest.beforeEach(async ({ cesiumPage }) => {
-			const openDrawer = cesiumPage.locator(
-				'.control-panel.v-navigation-drawer--temporary.v-navigation-drawer--active'
-			)
-			if ((await openDrawer.count()) === 0) return
-
-			const scrim = cesiumPage.locator('.v-navigation-drawer__scrim')
-			const box = await scrim.boundingBox()
-			expect(box, 'temporary drawer is open but has no scrim').toBeTruthy()
-			if (!box) return
-			// Click the scrim's right edge; the drawer covers its left side.
-			await scrim.click({ position: { x: box.width - 8, y: box.height / 2 } })
-			await expect(openDrawer).toHaveCount(0)
+			await new AccessibilityTestHelpers(cesiumPage).closeTemporaryDrawer()
 		})
 
 		cesiumTest('faces the camera east when the East button is clicked', async ({ cesiumPage }) => {

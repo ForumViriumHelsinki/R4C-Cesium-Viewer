@@ -70,7 +70,7 @@ cesiumDescribe('View Modes Accessibility', () => {
 				await expect(cesiumPage.getByText('NDVI (Vegetation)')).toBeVisible()
 
 				// Verify Helsinki-specific layers are not visible
-				await expect(cesiumPage.getByText('Vegetation')).not.toBeVisible()
+				await expect(cesiumPage.getByText('Vegetation', { exact: true })).not.toBeVisible()
 				await expect(cesiumPage.getByText('Other Nature')).not.toBeVisible()
 			}
 		)
@@ -79,7 +79,8 @@ cesiumDescribe('View Modes Accessibility', () => {
 			'should maintain Capital Region view selection after page interactions',
 			async ({ cesiumPage }) => {
 				// Click somewhere on the map
-				await cesiumPage.locator('#cesiumContainer').click({ position: { x: 400, y: 300 } })
+				await helpers.closeTemporaryDrawer()
+				await cesiumPage.locator('#cesiumContainer').click()
 				await cesiumPage.waitForTimeout(TEST_TIMEOUTS.WAIT_DATA_LOAD)
 
 				// Verify selection is still active (v-btn-toggle button)
@@ -97,8 +98,8 @@ cesiumDescribe('View Modes Accessibility', () => {
 			const gridButton = getViewModeButton(cesiumPage, 'gridView')
 			expect(await isViewModeButtonSelected(gridButton)).toBeTruthy()
 
-			// Verify Statistical Grid label is visible
-			await expect(cesiumPage.getByText('Statistical Grid')).toBeVisible()
+			// Verify the button is visible under its Statistical Grid label
+			await expect(cesiumPage.getByRole('button', { name: 'Statistical Grid view' })).toBeVisible()
 		})
 
 		cesiumTest('should display grid-specific features when switched', async ({ cesiumPage }) => {

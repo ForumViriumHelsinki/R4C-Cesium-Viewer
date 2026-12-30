@@ -2134,10 +2134,12 @@ export class AccessibilityTestHelpers {
 	 * Test individual toggle functionality with viewport scrolling
 	 */
 	private async testToggle(toggleName: string, shouldBeVisible: boolean): Promise<void> {
-		const toggle = this.page.getByText(toggleName).locator('..').locator('input[type="checkbox"]')
+		// Exact: tooltips and other labels contain the same words
+		const label = this.page.getByText(toggleName, { exact: true })
+		const toggle = label.locator('..').locator('input[type="checkbox"]')
 
 		if (shouldBeVisible) {
-			await expect(this.page.getByText(toggleName)).toBeVisible()
+			await expect(label).toBeVisible()
 
 			// Scroll toggle into viewport with retry logic
 			for (let scrollAttempt = 1; scrollAttempt <= 3; scrollAttempt++) {
@@ -2237,7 +2239,7 @@ export class AccessibilityTestHelpers {
 
 			await expect(toggle).not.toBeChecked()
 		} else {
-			await expect(this.page.getByText(toggleName)).not.toBeVisible()
+			await expect(label).not.toBeVisible()
 		}
 	}
 
@@ -2316,6 +2318,36 @@ export class AccessibilityTestHelpers {
 		} else {
 			await expect(cameraButton).not.toBeVisible()
 		}
+	}
+
+	/**
+	 * Close the control panel where it is a temporary drawer (below Vuetify's `md`
+	 * breakpoint) and covers the map, by clicking the scrim beside it. No-op on
+	 * desktop, where the drawer is permanent.
+	 */
+	async closeTemporaryDrawer(): Promise<void> {
+		const openDrawer = this.page.locator(
+			'.control-panel.v-navigation-drawer--temporary.v-navigation-drawer--active'
+		)
+		if ((await openDrawer.count()) === 0) return
+
+		const scrim = this.page.locator('.v-navigation-drawer__scrim')
+		const box = await scrim.boundingBox()
+		if (!box) throw new Error('temporary drawer is open but has no scrim')
+		// Click the scrim's right edge; the drawer covers its left side.
+		await scrim.click({ position: { x: box.width - 8, y: box.height / 2 } })
+		await expect(openDrawer).toHaveCount(0)
+	}
+
+	/**
+	 * Return to the start level through the user menu's "Reset to start" item,
+	 * which App.vue shows at every level except start.
+	 */
+	async resetToStart(): Promise<void> {
+		await this.page.getByRole('button', { name: 'User menu' }).click()
+		await this.page.locator('.v-menu .v-list-item', { hasText: 'Reset to start' }).click()
+		await this.page.waitForFunction(() => (window as any).globalStore?.level === 'start')
+		await this.verifyTimelineVisibility('start')
 	}
 
 	/**
