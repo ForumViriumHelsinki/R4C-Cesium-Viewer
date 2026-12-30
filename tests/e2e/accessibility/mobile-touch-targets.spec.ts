@@ -6,14 +6,34 @@
  * on mobile devices to improve usability for users with motor impairments.
  *
  * Covers:
- * - Navigation buttons (return, sign out, rotate camera)
+ * - App bar buttons and the user menu's items (sign out)
  * - Control panel toggle button
  * - Camera control buttons (compass directions, zoom)
  */
 
+import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
-import { cesiumDescribe, cesiumTest } from '../../fixtures/cesium-fixture'
+import { cesiumTest as base, cesiumDescribe } from '../../fixtures/cesium-fixture'
 import AccessibilityTestHelpers, { TEST_TIMEOUTS } from '../helpers/test-helpers'
+
+// "Sign out" is rendered only for an authenticated user, whom App.vue looks up at
+// /oauth2/userinfo on mount. No OIDC proxy runs here, so answer that request.
+const cesiumTest = base.extend({
+	page: async ({ page }, use) => {
+		await page.route('**/oauth2/userinfo', (route) =>
+			route.fulfill({ json: { email: 'user@example.com' } })
+		)
+		await use(page)
+	},
+})
+
+/** Opens the user menu and returns its "Sign out" item. */
+async function openSignOutItem(page: Page): Promise<Locator> {
+	await page.getByRole('button', { name: 'User menu' }).click()
+	const signOut = page.locator('.v-menu .v-list-item', { hasText: 'Sign out' })
+	await expect(signOut).toBeVisible()
+	return signOut
+}
 
 cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 	cesiumTest.use({ tag: ['@accessibility', '@mobile'] })
@@ -66,12 +86,18 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 				// Smallest common mobile viewport (iPhone 5/SE in portrait)
 				await cesiumPage.setViewportSize({ width: 320, height: 568 })
 
-				// Test sign out button on smallest viewport
-				const signOutButton = cesiumPage.getByLabel('Sign out')
-				const box = await signOutButton.boundingBox()
-				expect(box).not.toBeNull()
-				expect(box!.width).toBeGreaterThanOrEqual(44)
-				expect(box!.height).toBeGreaterThanOrEqual(44)
+				// Sign out sits in the user menu, so both steps to it need the size
+				const userMenuButton = cesiumPage.getByRole('button', { name: 'User menu' })
+				const signOutItem = await openSignOutItem(cesiumPage)
+				for (const target of [userMenuButton, signOutItem]) {
+					// Polled: the menu scales up while it opens
+					await expect
+						.poll(async () => (await target.boundingBox())?.width ?? 0)
+						.toBeGreaterThanOrEqual(44)
+					await expect
+						.poll(async () => (await target.boundingBox())?.height ?? 0)
+						.toBeGreaterThanOrEqual(44)
+				}
 			}
 		)
 	})
@@ -80,7 +106,7 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 		cesiumTest('should have adequate touch target size', async ({ cesiumPage }) => {
 			await cesiumPage.setViewportSize({ width: 375, height: 667 })
 
-			const toggleButton = cesiumPage.getByLabel('Toggle control panel')
+			const toggleButton = cesiumPage.getByLabel('Toggle sidebar')
 			const box = await toggleButton.boundingBox()
 			expect(box).not.toBeNull()
 			expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -141,12 +167,11 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 			async ({ cesiumPage }) => {
 				await cesiumPage.setViewportSize({ width: 375, height: 667 })
 
-				// Check navigation buttons have touch-action set
-				const signOutButton = cesiumPage.getByLabel('Sign out')
-				const touchAction = await signOutButton.evaluate(
-					(el) => window.getComputedStyle(el).touchAction
-				)
-				expect(touchAction).toBe('manipulation')
+				// Check the user menu button and its items have touch-action set
+				const userMenuButton = cesiumPage.getByRole('button', { name: 'User menu' })
+				await expect(userMenuButton).toHaveCSS('touch-action', 'manipulation')
+				const signOutItem = await openSignOutItem(cesiumPage)
+				await expect(signOutItem).toHaveCSS('touch-action', 'manipulation')
 			}
 		)
 	})
@@ -155,22 +180,19 @@ cesiumDescribe('Mobile Touch Targets @accessibility @mobile', () => {
 		cesiumTest('should show focus indicators for keyboard navigation', async ({ cesiumPage }) => {
 			await cesiumPage.setViewportSize({ width: 1024, height: 768 })
 
-			const signOutButton = cesiumPage.getByLabel('Sign out')
+			// Focus the user menu button, then reach its item using the keyboard
+			const userMenuButton = cesiumPage.getByRole('button', { name: 'User menu' })
+			await userMenuButton.focus()
+			await expect(userMenuButton).toHaveCSS('outline-style', 'solid')
 
-			// Focus the button using keyboard
-			await signOutButton.focus()
-
-			// Check for focus-visible outline
-			const outline = await signOutButton.evaluate((el) => {
-				const styles = window.getComputedStyle(el)
-				return {
-					outlineWidth: styles.outlineWidth,
-					outlineStyle: styles.outlineStyle,
-				}
-			})
+			await userMenuButton.press('Enter')
+			const signOutItem = cesiumPage.locator('.v-menu .v-list-item', { hasText: 'Sign out' })
+			await expect(signOutItem).toBeVisible()
+			await cesiumPage.keyboard.press('ArrowDown')
+			await expect(signOutItem).toBeFocused()
 
 			// Should have visible outline when focused
-			expect(outline.outlineStyle).not.toBe('none')
+			await expect(signOutItem).toHaveCSS('outline-style', 'solid')
 		})
 	})
 })
