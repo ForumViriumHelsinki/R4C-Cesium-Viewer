@@ -27,7 +27,7 @@ jobs:
 
   build:
     needs: setup
-    uses: ForumViriumHelsinki/.github/.github/workflows/reusable-container-build.yml@e9172968ce4f2e43c8b8ff66dab4be8f62e690cf # main
+    uses: ForumViriumHelsinki/.github/.github/workflows/reusable-container-build.yml@46e14c86ca2569e7ef63d1cc9928cb42a8e721ca # main
     with:
       image-name: ${{ needs.setup.outputs.image-name }}
       # Tags Sentry events from this image as production (#995); every
